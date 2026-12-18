@@ -26,6 +26,7 @@ struct Sandbox {
     bin_dir: PathBuf,
     home: PathBuf,
     config_home: PathBuf,
+    system_config_home: PathBuf,
 }
 
 impl Sandbox {
@@ -35,8 +36,15 @@ impl Sandbox {
         let bin_dir = root.join("bin");
         let home = root.join("home");
         let config_home = root.join("config");
+        let system_config_home = root.join("system-config");
         let pictures = root.join("pictures");
-        for directory in [&bin_dir, &home, &config_home, &pictures] {
+        for directory in [
+            &bin_dir,
+            &home,
+            &config_home,
+            &system_config_home,
+            &pictures,
+        ] {
             fs::create_dir_all(directory).expect("create sandbox dir");
         }
         fs::write(
@@ -50,6 +58,7 @@ impl Sandbox {
             bin_dir,
             home,
             config_home,
+            system_config_home,
         }
     }
 
@@ -70,6 +79,14 @@ impl Sandbox {
         path
     }
 
+    fn write_system_config(&self, contents: &str) -> PathBuf {
+        let directory = self.system_config_home.join("lugsnap");
+        fs::create_dir_all(&directory).expect("create system config dir");
+        let path = directory.join("config.toml");
+        fs::write(&path, contents).expect("write system config");
+        path
+    }
+
     fn write_file(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let path = self.root.join(name);
         if let Some(parent) = path.parent() {
@@ -86,6 +103,7 @@ impl Sandbox {
             .env("PATH", &self.bin_dir)
             .env("HOME", &self.home)
             .env("XDG_CONFIG_HOME", &self.config_home)
+            .env("XDG_CONFIG_DIRS", &self.system_config_home)
             .env("WAYLAND_DISPLAY", "wayland-test")
             .env("XDG_SESSION_TYPE", "wayland")
             .env_remove("RUST_LOG");
@@ -533,6 +551,140 @@ theme = "light"
     assert!(text.contains("OCR languages: eng+spa"));
     assert!(text.contains("UI theme: light"));
     assert!(text.contains("detect_text = G"));
+}
+
+#[test]
+fn config_show_merges_system_and_user_layers_and_falls_back_after_user_deletion() {
+    let sandbox = Sandbox::new();
+    let system = sandbox.write_system_config(
+        r#"
+version = 1
+[desktop]
+start_fullscreen = false
+[editor]
+default_tool = "crop"
+[ocr]
+languages = ["eng", "spa"]
+[ui]
+theme = "dark"
+[paths]
+output_dir = "/system/shots"
+"#,
+    );
+    let user = sandbox.write_config(
+        r#"
+version = 1
+[desktop]
+start_fullscreen = true
+[paths]
+output_dir = ""
+"#,
+    );
+
+    let output = sandbox.run(&["--json", "config", "show"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&output)
+    );
+    let value = json_stdout(&output);
+    assert_eq!(value["path"], user.to_string_lossy().as_ref());
+    assert_eq!(value["exists"], true);
+    assert_eq!(value["system_path"], system.to_string_lossy().as_ref());
+    assert_eq!(value["system_exists"], true);
+    assert_eq!(value["config"]["desktop"]["start_fullscreen"], true);
+    assert_eq!(value["config"]["editor"]["default_tool"], "crop");
+    assert_eq!(
+        value["config"]["ocr"]["languages"],
+        serde_json::json!(["eng", "spa"])
+    );
+    assert_eq!(value["config"]["ui"]["theme"], "dark");
+    assert_eq!(value["config"]["paths"]["output_dir"], Value::Null);
+
+    fs::remove_file(&user).expect("delete user config");
+    let output = sandbox.run(&["config", "show"]);
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&output)
+    );
+    let text = stdout_text(&output);
+    assert!(text.contains("Exists: no"), "{text}");
+    assert!(text.contains("System exists: yes"), "{text}");
+    assert!(text.contains("Desktop fullscreen: no"), "{text}");
+    assert!(text.contains("Editor default tool: crop"), "{text}");
+    assert!(text.contains("Output directory: /system/shots"), "{text}");
+}
+
+#[test]
+fn config_show_respects_xdg_config_home_and_xdg_config_dirs_search() {
+    let sandbox = Sandbox::new();
+    let first = sandbox.root.join("xdg-first");
+    let second = sandbox.root.join("xdg-second");
+    for dir in [&first, &second] {
+        fs::create_dir_all(dir.join("lugsnap")).expect("create xdg dir");
+    }
+    fs::write(
+        first.join("lugsnap/config.toml"),
+        "version = 1\n[ui]\ntheme = \"dark\"\n",
+    )
+    .expect("first config");
+    fs::write(
+        second.join("lugsnap/config.toml"),
+        "version = 1\n[ui]\ntheme = \"light\"\n",
+    )
+    .expect("second config");
+
+    let dirs = format!("relative:{}", first.display());
+    let home_config = sandbox.home.join(".config/lugsnap/config.toml");
+    fs::create_dir_all(home_config.parent().expect("parent")).expect("home config dir");
+    fs::write(&home_config, "version = 1\n[ui]\ntheme = \"light\"\n").expect("home config");
+    let output = sandbox
+        .command(&["--json", "config", "show"])
+        .env_remove("XDG_CONFIG_HOME")
+        .env("XDG_CONFIG_DIRS", &dirs)
+        .output()
+        .expect("run config show");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr_text(&output)
+    );
+    let value = json_stdout(&output);
+    assert_eq!(value["path"], home_config.to_string_lossy().as_ref());
+    assert_eq!(
+        value["config"]["ui"]["theme"], "light",
+        "user overrides system"
+    );
+    fs::remove_file(&home_config).expect("remove home config");
+
+    let output = sandbox
+        .command(&["--json", "config", "show"])
+        .env_remove("XDG_CONFIG_HOME")
+        .env("XDG_CONFIG_DIRS", &dirs)
+        .output()
+        .expect("run config show without user config");
+    assert_eq!(output.status.code(), Some(0));
+    let value = json_stdout(&output);
+    assert_eq!(
+        value["system_path"],
+        first.join("lugsnap/config.toml").to_string_lossy().as_ref()
+    );
+    assert_eq!(value["config"]["ui"]["theme"], "dark");
+
+    let second_only = format!("{}:{}", second.display(), first.display());
+    let output = sandbox
+        .command(&["--json", "config", "show"])
+        .env_remove("XDG_CONFIG_HOME")
+        .env("XDG_CONFIG_DIRS", &second_only)
+        .output()
+        .expect("run config show second");
+    assert_eq!(output.status.code(), Some(0));
+    let value = json_stdout(&output);
+    assert_eq!(value["config"]["ui"]["theme"], "light");
 }
 
 #[test]

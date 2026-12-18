@@ -81,6 +81,8 @@ struct NativeCaptureDto {
 struct ConfigDto {
     path: Option<String>,
     exists: bool,
+    system_path: Option<String>,
+    system_exists: bool,
     error: Option<String>,
 }
 
@@ -144,11 +146,18 @@ pub fn run(json: bool) -> Result<(), CliError> {
         Ok(loaded) => ConfigDto {
             path: Some(loaded.path.to_string_lossy().into_owned()),
             exists: loaded.exists,
+            system_path: loaded
+                .system_path
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            system_exists: loaded.system_exists,
             error: None,
         },
         Err(error) => ConfigDto {
             path: None,
             exists: false,
+            system_path: None,
+            system_exists: false,
             error: Some(error.to_string()),
         },
     };
@@ -239,6 +248,16 @@ fn render_human(output: &InfoOutput) {
             "Config: unavailable ({})",
             output.config.error.as_deref().unwrap_or("unknown reason")
         ),
+    }
+    if let Some(path) = &output.config.system_path {
+        println!(
+            "System config: {path} ({})",
+            if output.config.system_exists {
+                "exists"
+            } else {
+                "not found"
+            }
+        );
     }
     println!("Default capture: whole desktop (all outputs composed in layout)");
 }

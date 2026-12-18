@@ -10,6 +10,8 @@ struct ConfigOutput {
     command: &'static str,
     path: String,
     exists: bool,
+    system_path: Option<String>,
+    system_exists: bool,
     config: Config,
 }
 
@@ -28,6 +30,11 @@ fn show(json: bool) -> Result<(), CliError> {
             command: "config",
             path: loaded.path.to_string_lossy().into_owned(),
             exists: loaded.exists,
+            system_path: loaded
+                .system_path
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned()),
+            system_exists: loaded.system_exists,
             config: loaded.config,
         };
         return print_json(&output);
@@ -36,6 +43,14 @@ fn show(json: bool) -> Result<(), CliError> {
     let config = &loaded.config;
     println!("Path: {}", loaded.path.display());
     println!("Exists: {}", if loaded.exists { "yes" } else { "no" });
+    match &loaded.system_path {
+        Some(path) => println!("System path: {}", path.display()),
+        None => println!("System path: (none)"),
+    }
+    println!(
+        "System exists: {}",
+        if loaded.system_exists { "yes" } else { "no" }
+    );
     println!("Version: {}", config.version);
     println!(
         "Desktop fullscreen: {}",

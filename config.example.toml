@@ -1,5 +1,13 @@
-# Example lugsnap configuration.
-# Copy to $XDG_CONFIG_HOME/lugsnap/config.toml (usually ~/.config/lugsnap/config.toml).
+# Example lugsnap configuration with built-in defaults.
+#
+# Arch packages install this file as the system-wide defaults at
+# /etc/xdg/lugsnap/config.toml (or the first existing entry in XDG_CONFIG_DIRS).
+# User overrides live at $XDG_CONFIG_HOME/lugsnap/config.toml (fallback
+# ~/.config/lugsnap/config.toml). Precedence: built-in defaults -> system file ->
+# user file, merged field by field. Deleting the user file falls back to the
+# system file; delete both to use built-in defaults. Do not put user settings in
+# the system file.
+#
 # All keys shown here are the defaults unless noted otherwise.
 
 version = 1

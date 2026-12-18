@@ -13,7 +13,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use lugsnap_domain::shortcuts::{ShortcutAction, ShortcutError, ShortcutMap};
+use lugsnap_domain::shortcuts::{KeyChord, ShortcutAction, ShortcutError, ShortcutMap};
 use lugsnap_domain::{
     EditorTool, FileExtension, FileNaming, FilenamePattern, OcrLanguage, OcrLanguageError,
     ThemePreference,
@@ -64,6 +64,13 @@ impl Default for Config {
 impl Config {
     /// Validates the loaded configuration, including shortcut conflicts.
     pub fn validate(&self) -> Result<(), ConfigError> {
+        self.validate_values()?;
+        self.shortcut_map()?;
+        Ok(())
+    }
+
+    /// Validates scalar values that can be checked per configuration layer.
+    fn validate_values(&self) -> Result<(), ConfigError> {
         if self.version != CONFIG_VERSION {
             return Err(ConfigError::UnsupportedVersion {
                 found: self.version,
@@ -101,7 +108,6 @@ impl Config {
                 "capture.preferred_output must not contain control characters".to_owned(),
             ));
         }
-        self.shortcut_map()?;
         Ok(())
     }
 
@@ -412,14 +418,270 @@ where
     }))
 }
 
-/// Configuration together with the path it was loaded from.
+fn deserialize_present_string<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    String::deserialize(deserializer).map(|value| Some(Some(value)))
+}
+
+/// Partial layer representation used to merge system and user config files.
+///
+/// Every field is optional so missing fields inherit from lower-precedence
+/// layers, while `deny_unknown_fields` preserves strict validation per file.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialConfig {
+    version: Option<u32>,
+    desktop: Option<PartialDesktop>,
+    capture: Option<PartialCapture>,
+    paths: Option<PartialPaths>,
+    files: Option<PartialFiles>,
+    editor: Option<PartialEditor>,
+    ocr: Option<PartialOcr>,
+    ui: Option<PartialUi>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialDesktop {
+    start_fullscreen: Option<bool>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialCapture {
+    include_cursor: Option<bool>,
+    capture_all_outputs: Option<bool>,
+    #[serde(default, deserialize_with = "deserialize_present_string")]
+    preferred_output: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialPaths {
+    #[serde(default, deserialize_with = "deserialize_present_string")]
+    output_dir: Option<Option<String>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialFiles {
+    filename_pattern: Option<String>,
+    extension: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialEditor {
+    default_tool: Option<String>,
+    show_toolbar: Option<bool>,
+    fit_image_on_open: Option<bool>,
+    confirm_before_discarding: Option<bool>,
+    shortcuts: Option<PartialShortcuts>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialShortcuts {
+    select: Option<String>,
+    crop: Option<String>,
+    detect_text: Option<String>,
+    text: Option<String>,
+    rectangle: Option<String>,
+    ellipse: Option<String>,
+    arrow: Option<String>,
+    line: Option<String>,
+    freehand: Option<String>,
+    blur: Option<String>,
+    pixelate: Option<String>,
+    undo: Option<String>,
+    redo: Option<String>,
+    save: Option<String>,
+    copy: Option<String>,
+    delete: Option<String>,
+    escape: Option<String>,
+    zoom_in: Option<String>,
+    zoom_out: Option<String>,
+    fit: Option<String>,
+}
+
+impl PartialShortcuts {
+    fn values(&self) -> [&Option<String>; 20] {
+        [
+            &self.select,
+            &self.crop,
+            &self.detect_text,
+            &self.text,
+            &self.rectangle,
+            &self.ellipse,
+            &self.arrow,
+            &self.line,
+            &self.freehand,
+            &self.blur,
+            &self.pixelate,
+            &self.undo,
+            &self.redo,
+            &self.save,
+            &self.copy,
+            &self.delete,
+            &self.escape,
+            &self.zoom_in,
+            &self.zoom_out,
+            &self.fit,
+        ]
+    }
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialOcr {
+    enabled: Option<bool>,
+    engine: Option<String>,
+    languages: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PartialUi {
+    theme: Option<String>,
+}
+
+impl PartialConfig {
+    fn validate_layer(&self) -> Result<(), ConfigError> {
+        if let Some(found) = self.version
+            && found != CONFIG_VERSION
+        {
+            return Err(ConfigError::UnsupportedVersion { found });
+        }
+        if let Some(editor) = &self.editor
+            && let Some(shortcuts) = &editor.shortcuts
+        {
+            for value in shortcuts.values().into_iter().flatten() {
+                KeyChord::parse(value)
+                    .map_err(|source| ConfigError::InvalidShortcuts { source })?;
+            }
+        }
+        let mut probe = Config::default();
+        self.clone().apply(&mut probe);
+        probe.validate_values()
+    }
+
+    fn apply(self, target: &mut Config) {
+        if let Some(version) = self.version {
+            target.version = version;
+        }
+        if let Some(desktop) = self.desktop
+            && let Some(value) = desktop.start_fullscreen
+        {
+            target.desktop.start_fullscreen = value;
+        }
+        if let Some(capture) = self.capture {
+            if let Some(value) = capture.include_cursor {
+                target.capture.include_cursor = value;
+            }
+            if let Some(value) = capture.capture_all_outputs {
+                target.capture.capture_all_outputs = value;
+            }
+            if let Some(value) = capture.preferred_output {
+                target.capture.preferred_output = value.and_then(|text| {
+                    let trimmed = text.trim();
+                    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+                });
+            }
+        }
+        if let Some(paths) = self.paths
+            && let Some(value) = paths.output_dir
+        {
+            target.paths.output_dir = value.and_then(|text| {
+                let trimmed = text.trim();
+                (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+            });
+        }
+        if let Some(files) = self.files {
+            if let Some(value) = files.filename_pattern {
+                target.files.filename_pattern = value;
+            }
+            if let Some(value) = files.extension {
+                target.files.extension = value;
+            }
+        }
+        if let Some(editor) = self.editor {
+            if let Some(value) = editor.default_tool {
+                target.editor.default_tool = value;
+            }
+            if let Some(value) = editor.show_toolbar {
+                target.editor.show_toolbar = value;
+            }
+            if let Some(value) = editor.fit_image_on_open {
+                target.editor.fit_image_on_open = value;
+            }
+            if let Some(value) = editor.confirm_before_discarding {
+                target.editor.confirm_before_discarding = value;
+            }
+            if let Some(shortcuts) = editor.shortcuts {
+                let target_shortcuts = &mut target.editor.shortcuts;
+                macro_rules! apply_shortcut {
+                    ($field:ident) => {
+                        if let Some(value) = shortcuts.$field {
+                            target_shortcuts.$field = value;
+                        }
+                    };
+                }
+                apply_shortcut!(select);
+                apply_shortcut!(crop);
+                apply_shortcut!(detect_text);
+                apply_shortcut!(text);
+                apply_shortcut!(rectangle);
+                apply_shortcut!(ellipse);
+                apply_shortcut!(arrow);
+                apply_shortcut!(line);
+                apply_shortcut!(freehand);
+                apply_shortcut!(blur);
+                apply_shortcut!(pixelate);
+                apply_shortcut!(undo);
+                apply_shortcut!(redo);
+                apply_shortcut!(save);
+                apply_shortcut!(copy);
+                apply_shortcut!(delete);
+                apply_shortcut!(escape);
+                apply_shortcut!(zoom_in);
+                apply_shortcut!(zoom_out);
+                apply_shortcut!(fit);
+            }
+        }
+        if let Some(ocr) = self.ocr {
+            if let Some(value) = ocr.enabled {
+                target.ocr.enabled = value;
+            }
+            if let Some(value) = ocr.engine {
+                target.ocr.engine = value;
+            }
+            if let Some(value) = ocr.languages {
+                target.ocr.languages = value;
+            }
+        }
+        if let Some(ui) = self.ui
+            && let Some(value) = ui.theme
+        {
+            target.ui.theme = value;
+        }
+    }
+}
+
+/// Configuration together with the paths it was loaded from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct LoadedConfig {
-    /// Resolved configuration file path.
+    /// User configuration path (`$XDG_CONFIG_HOME/lugsnap/config.toml` or fallback).
     pub path: PathBuf,
-    /// Whether the file existed on disk.
+    /// Whether the user configuration file existed on disk.
     pub exists: bool,
-    /// Effective configuration (defaults merged with the file).
+    /// Selected system configuration path (first existing candidate, or the
+    /// first search candidate when none exists). `None` for explicit single-file loads.
+    pub system_path: Option<PathBuf>,
+    /// Whether `system_path` existed on disk.
+    pub system_exists: bool,
+    /// Effective configuration: built-in defaults overlaid by system then user settings.
     pub config: Config,
 }
 
@@ -528,17 +790,55 @@ pub fn config_path_from(
     Err(ConfigError::NoConfigDirectory)
 }
 
-/// Loads configuration from the default path.
-pub fn load() -> Result<LoadedConfig, ConfigError> {
-    let path = default_config_path()?;
-    load_from(&path)
+/// Resolves XDG system configuration directories from an explicit
+/// `XDG_CONFIG_DIRS` value.
+///
+/// Absolute entries are kept in listed order and deduplicated; empty and
+/// relative entries are ignored. `/etc/xdg` is the default when no absolute
+/// directory remains.
+pub fn system_config_dirs_from(xdg_config_dirs: Option<&OsStr>) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(raw) = xdg_config_dirs {
+        for path in env::split_paths(raw) {
+            if path.is_absolute() && !dirs.contains(&path) {
+                dirs.push(path);
+            }
+        }
+    }
+    if dirs.is_empty() {
+        dirs.push(PathBuf::from("/etc/xdg"));
+    }
+    dirs
 }
 
-/// Loads configuration from an explicit path, returning defaults when absent.
-pub fn load_from(path: &Path) -> Result<LoadedConfig, ConfigError> {
+/// Computes system configuration candidates from explicit `XDG_CONFIG_DIRS`.
+///
+/// Absolute directories are searched in listed order; relative/empty entries
+/// are ignored and `/etc/xdg` is the default when the variable is unset, empty,
+/// or contains no absolute directory.
+pub fn system_config_paths_from(xdg_config_dirs: Option<&OsStr>) -> Vec<PathBuf> {
+    system_config_dirs_from(xdg_config_dirs)
+        .into_iter()
+        .map(|dir| dir.join("lugsnap").join("config.toml"))
+        .collect()
+}
+
+/// Loads configuration with system and user layers.
+///
+/// Precedence is built-in defaults → first existing system file in
+/// `$XDG_CONFIG_DIRS` (default `/etc/xdg`) → user file
+/// (`$XDG_CONFIG_HOME` fallback `$HOME/.config`). Each layer is parsed strictly
+/// and merged field by field so user settings inherit unspecified system values.
+pub fn load() -> Result<LoadedConfig, ConfigError> {
+    let user_path = default_config_path()?;
+    let system_paths = system_config_paths_from(env::var_os("XDG_CONFIG_DIRS").as_deref());
+    load_from_paths(&user_path, &system_paths)
+}
+
+fn read_layer(path: &Path) -> Result<Option<PartialConfig>, ConfigError> {
     let contents = match fs::read_to_string(path) {
-        Ok(contents) => Some(contents),
-        Err(source) if source.kind() == io::ErrorKind::NotFound => None,
+        Ok(contents) => contents,
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(source) => {
             return Err(ConfigError::Io {
                 path: path.to_path_buf(),
@@ -546,22 +846,72 @@ pub fn load_from(path: &Path) -> Result<LoadedConfig, ConfigError> {
             });
         }
     };
+    let partial =
+        toml::from_str::<PartialConfig>(&contents).map_err(|source| ConfigError::Parse {
+            path: path.to_path_buf(),
+            source,
+        })?;
+    partial.validate_layer()?;
+    Ok(Some(partial))
+}
 
-    let exists = contents.is_some();
-    let config = match contents {
-        Some(contents) => {
-            toml::from_str::<Config>(&contents).map_err(|source| ConfigError::Parse {
-                path: path.to_path_buf(),
-                source,
-            })?
-        }
-        None => Config::default(),
-    };
+/// Loads configuration from an explicit user path, returning defaults when absent.
+pub fn load_from(path: &Path) -> Result<LoadedConfig, ConfigError> {
+    let user = read_layer(path)?;
+    let exists = user.is_some();
+    let mut config = Config::default();
+    if let Some(partial) = user {
+        partial.apply(&mut config);
+    }
     config.validate()?;
 
     Ok(LoadedConfig {
         path: path.to_path_buf(),
         exists,
+        system_path: None,
+        system_exists: false,
+        config,
+    })
+}
+
+/// Loads layered configuration from explicit user and system candidate paths.
+///
+/// The first system candidate that exists is used (XDG search-path semantics);
+/// later candidates are ignored. If no system file exists, `system_path` is the
+/// first candidate and `system_exists` is false.
+pub fn load_from_paths(
+    user_path: &Path,
+    system_paths: &[PathBuf],
+) -> Result<LoadedConfig, ConfigError> {
+    let mut system_partial = None;
+    let mut loaded_system_path = None;
+    for candidate in system_paths {
+        if let Some(partial) = read_layer(candidate)? {
+            system_partial = Some(partial);
+            loaded_system_path = Some(candidate.clone());
+            break;
+        }
+    }
+    let system_exists = loaded_system_path.is_some();
+    let system_path = loaded_system_path.or_else(|| system_paths.first().cloned());
+
+    let user_partial = read_layer(user_path)?;
+    let exists = user_partial.is_some();
+
+    let mut config = Config::default();
+    if let Some(partial) = system_partial {
+        partial.apply(&mut config);
+    }
+    if let Some(partial) = user_partial {
+        partial.apply(&mut config);
+    }
+    config.validate()?;
+
+    Ok(LoadedConfig {
+        path: user_path.to_path_buf(),
+        exists,
+        system_path,
+        system_exists,
         config,
     })
 }
@@ -853,5 +1203,226 @@ preferred_output = "DP-1\u0007"
         )
         .expect_err("control characters");
         assert!(matches!(error, ConfigError::InvalidCaptureSetting(_)));
+    }
+
+    #[test]
+    fn xdg_config_dirs_are_parsed_with_defaults_and_relative_entries_ignored() {
+        let default = system_config_paths_from(None);
+        assert_eq!(default, [PathBuf::from("/etc/xdg/lugsnap/config.toml")]);
+        assert_eq!(system_config_paths_from(Some(&os(""))), default);
+        assert_eq!(
+            system_config_paths_from(Some(&os("relative:/etc/xdg:/custom/xdg"))),
+            [
+                PathBuf::from("/etc/xdg/lugsnap/config.toml"),
+                PathBuf::from("/custom/xdg/lugsnap/config.toml"),
+            ]
+        );
+        assert_eq!(
+            system_config_paths_from(Some(&os("/a/../b:/a/../b:/c"))),
+            [
+                PathBuf::from("/a/../b/lugsnap/config.toml"),
+                PathBuf::from("/c/lugsnap/config.toml"),
+            ]
+        );
+    }
+
+    fn layered_fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let system_dir = dir.path().join("etc/xdg/lugsnap");
+        let user_dir = dir.path().join("config/lugsnap");
+        fs::create_dir_all(&system_dir).expect("system dir");
+        fs::create_dir_all(&user_dir).expect("user dir");
+        (
+            dir,
+            user_dir.join("config.toml"),
+            system_dir.join("config.toml"),
+        )
+    }
+
+    #[test]
+    fn layered_loading_applies_defaults_then_system_then_user() {
+        let (_dir, user, system) = layered_fixture();
+        let candidates = [system.clone()];
+
+        let none = load_from_paths(&user, &candidates).expect("defaults");
+        assert!(!none.exists && !none.system_exists);
+        assert_eq!(none.system_path.as_deref(), Some(system.as_path()));
+        assert_eq!(none.config, Config::default());
+
+        fs::write(
+            &system,
+            r#"
+version = 1
+[desktop]
+start_fullscreen = false
+[editor]
+default_tool = "crop"
+show_toolbar = false
+[ocr]
+languages = ["eng", "spa"]
+[ui]
+theme = "dark"
+[paths]
+output_dir = "/system/shots"
+"#,
+        )
+        .expect("write system");
+
+        let system_only = load_from_paths(&user, &candidates).expect("system only");
+        assert!(system_only.system_exists && !system_only.exists);
+        assert!(!system_only.config.desktop.start_fullscreen);
+        assert_eq!(system_only.config.editor.default_tool, "crop");
+        assert!(!system_only.config.editor.show_toolbar);
+        assert_eq!(system_only.config.ocr.languages, ["eng", "spa"]);
+        assert_eq!(system_only.config.ui.theme, "dark");
+        assert_eq!(
+            system_only.config.paths.output_dir,
+            Some(PathBuf::from("/system/shots"))
+        );
+
+        fs::write(
+            &user,
+            r#"
+version = 1
+[desktop]
+start_fullscreen = true
+[editor]
+default_tool = "arrow"
+[paths]
+output_dir = ""
+"#,
+        )
+        .expect("write user");
+        let merged = load_from_paths(&user, &candidates).expect("layered");
+        assert!(merged.exists && merged.system_exists);
+        assert!(merged.config.desktop.start_fullscreen);
+        assert_eq!(merged.config.editor.default_tool, "arrow");
+        assert!(!merged.config.editor.show_toolbar, "inherited from system");
+        assert_eq!(merged.config.ocr.languages, ["eng", "spa"]);
+        assert_eq!(merged.config.ui.theme, "dark");
+        assert_eq!(
+            merged.config.paths.output_dir, None,
+            "explicit empty overrides"
+        );
+
+        fs::remove_file(&user).expect("delete user config");
+        let after_delete = load_from_paths(&user, &candidates).expect("fallback");
+        assert!(!after_delete.exists && after_delete.system_exists);
+        assert_eq!(after_delete.config.editor.default_tool, "crop");
+        assert_eq!(after_delete.config.ui.theme, "dark");
+    }
+
+    #[test]
+    fn layered_loading_supports_user_only_and_shortcut_overrides_across_layers() {
+        let (_dir, user, system) = layered_fixture();
+        fs::write(
+            &user,
+            r#"
+version = 1
+[editor.shortcuts]
+select = "G"
+crop = "V"
+[files]
+extension = "PNG"
+"#,
+        )
+        .expect("write user");
+        let user_only = load_from_paths(&user, std::slice::from_ref(&system)).expect("user only");
+        assert!(user_only.exists && !user_only.system_exists);
+        assert_eq!(user_only.config.editor.shortcuts.select, "G");
+        assert_eq!(user_only.config.editor.shortcuts.crop, "V");
+        assert_eq!(user_only.config.files.extension, "PNG");
+        assert_eq!(user_only.config.files.filename_pattern, "%Y-%m-%d-%H-%M-%S");
+
+        fs::write(&user, "version = 1\n[editor.shortcuts]\ncrop = \"X\"\n").expect("write user");
+        fs::write(&system, "version = 1\n[editor.shortcuts]\nselect = \"G\"\n")
+            .expect("write system");
+        let merged = load_from_paths(&user, &[system]).expect("shortcut merge");
+        assert_eq!(merged.config.editor.shortcuts.select, "G");
+        assert_eq!(merged.config.editor.shortcuts.crop, "X");
+        assert_eq!(merged.config.editor.shortcuts.rectangle, "R");
+    }
+
+    #[test]
+    fn layered_loading_uses_first_existing_system_candidate() {
+        let (dir, user, first) = layered_fixture();
+        let second = dir.path().join("second/lugsnap/config.toml");
+        fs::create_dir_all(second.parent().expect("parent")).expect("dir");
+        fs::write(&first, "version = 1\n[ui]\ntheme = \"dark\"\n").expect("first");
+        fs::write(&second, "version = 1\n[ui]\ntheme = \"light\"\n").expect("second");
+        let loaded = load_from_paths(&user, &[first.clone(), second.clone()]).expect("first");
+        assert_eq!(loaded.system_path.as_deref(), Some(first.as_path()));
+        assert_eq!(loaded.config.ui.theme, "dark");
+
+        fs::remove_file(&first).expect("remove first");
+        let loaded = load_from_paths(&user, &[first.clone(), second.clone()]).expect("second");
+        assert_eq!(loaded.system_path.as_deref(), Some(second.as_path()));
+        assert_eq!(loaded.config.ui.theme, "light");
+
+        fs::remove_file(&second).expect("remove second");
+        let loaded = load_from_paths(&user, &[first.clone(), second.clone()]).expect("none");
+        assert!(!loaded.system_exists);
+        assert_eq!(loaded.system_path.as_deref(), Some(first.as_path()));
+        assert_eq!(loaded.config.ui.theme, "system");
+    }
+
+    #[test]
+    fn layered_loading_reports_invalid_user_and_system_config_files() {
+        let (_dir, user, system) = layered_fixture();
+        fs::write(&user, "version = 1\nnot valid = [").expect("user parse");
+        assert!(matches!(
+            load_from_paths(&user, std::slice::from_ref(&system)).expect_err("user parse error"),
+            ConfigError::Parse { path, .. } if path == user
+        ));
+
+        fs::write(&user, "version = 1\n[editor]\ndefault_tool = \"laser\"\n")
+            .expect("user invalid");
+        assert!(matches!(
+            load_from_paths(&user, std::slice::from_ref(&system)).expect_err("user validation"),
+            ConfigError::InvalidEditorSetting {
+                field: "editor.default_tool",
+                ..
+            }
+        ));
+
+        fs::write(&user, "version = 1\n").expect("valid user");
+        fs::write(&system, "version = 1\n[ui]\ntheme = \"neon\"\n").expect("system invalid");
+        assert!(matches!(
+            load_from_paths(&user, &[system]).expect_err("system validation"),
+            ConfigError::InvalidEditorSetting {
+                field: "ui.theme",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn layered_loading_rejects_unknown_fields_and_invalid_shortcuts_in_either_layer() {
+        let (_dir, user, system) = layered_fixture();
+        fs::write(
+            &user,
+            "version = 1\n[ui]\ntheme = \"dark\"\nunknown = true\n",
+        )
+        .expect("user unknown");
+        assert!(matches!(
+            load_from_paths(&user, std::slice::from_ref(&system)).expect_err("unknown field"),
+            ConfigError::Parse { .. }
+        ));
+        fs::write(&user, "version = 1\n").expect("user valid");
+        fs::write(&system, "version = 1\n[editor]\nunknown = true\n").expect("system unknown");
+        assert!(matches!(
+            load_from_paths(&user, std::slice::from_ref(&system))
+                .expect_err("unknown system field"),
+            ConfigError::Parse { .. }
+        ));
+        fs::write(
+            &system,
+            "version = 1\n[editor.shortcuts]\nundo = \"Hyper+Z\"\n",
+        )
+        .expect("bad chord");
+        assert!(matches!(
+            load_from_paths(&user, std::slice::from_ref(&system)).expect_err("bad system chord"),
+            ConfigError::InvalidShortcuts { .. }
+        ));
     }
 }

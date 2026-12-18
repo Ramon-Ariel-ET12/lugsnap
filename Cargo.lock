@@ -2591,7 +2591,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lugsnap"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "clap",
  "clap_complete",
@@ -2615,7 +2615,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-application"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "lugsnap-domain",
  "tempfile",
@@ -2624,7 +2624,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-capture"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "image",
  "lugsnap-application",
@@ -2637,7 +2637,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-clipboard"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "lugsnap-application",
  "lugsnap-domain",
@@ -2648,7 +2648,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-config"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "lugsnap-domain",
  "serde",
@@ -2659,7 +2659,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-desktop"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "clap",
  "lugsnap-application",
@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-domain"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "chrono",
  "thiserror 2.0.21",
@@ -2688,7 +2688,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-editor"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "ab_glyph",
  "fontdb",
@@ -2701,7 +2701,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-editor-launcher"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "lugsnap-application",
  "lugsnap-domain",
@@ -2711,7 +2711,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-export"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "chrono",
  "lugsnap-application",
@@ -2723,7 +2723,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-image"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "image",
  "lugsnap-application",
@@ -2734,7 +2734,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-ocr"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "lugsnap-application",
  "lugsnap-domain",
@@ -2744,7 +2744,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-platform-wayland"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "lugsnap-process",
  "tempfile",
@@ -2753,7 +2753,7 @@ dependencies = [
 
 [[package]]
 name = "lugsnap-process"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
