@@ -1,0 +1,59 @@
+# Maintainer: Ramon-Ariel-ET12 <128050805+Ramon-Ariel-ET12@users.noreply.github.com>
+# lugsnap-git: tracks the upstream main branch. No license has been selected
+# for lugsnap yet; this package is prepared for local validation but must not
+# be redistributed until the project owner selects a license.
+
+pkgname=lugsnap-git
+pkgver=0.0.1
+pkgrel=1
+pkgdesc="Native Wayland screenshot capture and fullscreen image editor with OCR"
+arch=('x86_64' 'aarch64')
+url="https://github.com/Ramon-Ariel-ET12/lugsnap"
+license=('custom')
+depends=('fontconfig' 'freetype2' 'expat' 'libpng' 'brotli' 'bzip2' 'zlib' 'gcc-libs' 'wayland' 'libxkbcommon' 'ttf-dejavu')
+optdepends=(
+  'wl-clipboard: copy images and OCR text to the clipboard'
+  'tesseract: OCR text recognition engine'
+  'tesseract-data-eng: English OCR language data'
+)
+makedepends=('git' 'pkgconf' 'rust' 'wayland' 'libxkbcommon' 'fontconfig')
+provides=('lugsnap')
+conflicts=('lugsnap' 'lugsnap-bin')
+backup=('etc/xdg/lugsnap/config.toml')
+source=("git+https://github.com/Ramon-Ariel-ET12/lugsnap.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd lugsnap
+  local release
+  release="$(sed -n 's/^version = "\([0-9][^"]*\)"$/\1/p' Cargo.toml | head -n1)"
+  printf '%s.r%s' "$release" "$(git rev-list --count HEAD)"
+}
+
+build() {
+  cd lugsnap
+  cargo build --workspace --release --locked
+}
+
+check() {
+  cd lugsnap
+  cargo test --workspace --all-targets --locked
+}
+
+package() {
+  cd lugsnap
+
+  install -Dm755 target/release/lugsnap "$pkgdir/usr/bin/lugsnap"
+  install -Dm755 target/release/lugsnap-desktop "$pkgdir/usr/bin/lugsnap-desktop"
+
+  # System-wide defaults; pacman manages upgrades via backup/.pacnew.
+  install -Dm644 config.example.toml "$pkgdir/etc/xdg/lugsnap/config.toml"
+
+  install -Dm755 scripts/print.sh "$pkgdir/usr/share/lugsnap/scripts/print.sh"
+  install -Dm644 config.example.toml "$pkgdir/usr/share/doc/$pkgname/config.example.toml"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 CHANGELOG.md "$pkgdir/usr/share/doc/$pkgname/CHANGELOG.md"
+  if [[ -f LICENSE ]]; then
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  fi
+}

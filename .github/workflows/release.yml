@@ -1,0 +1,194 @@
+name: Release
+
+# Releases are intentionally manual-only. No push, tag push, or schedule may
+# create a release, tag, or binary asset.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: >-
+          Explicit release version without leading v (must match Cargo.toml,
+          e.g. 0.0.1). Only use a version the owner explicitly authorized.
+        required: true
+        type: string
+      dry_run:
+        description: >-
+          Build, test, package, and verify without creating a tag or GitHub
+          Release. Uncheck only for an explicitly authorized publication.
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+jobs:
+  release:
+    name: Verify and package release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Validate release request against repository metadata
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "error: version must be plain semver without a leading v (got '$VERSION')" >&2
+            exit 1
+          fi
+          manifest_version="$(sed -n 's/^version = "\([0-9][^"]*\)"$/\1/p' Cargo.toml | head -n1)"
+          if [[ "$manifest_version" != "$VERSION" ]]; then
+            echo "error: Cargo.toml workspace version '$manifest_version' does not match '$VERSION'" >&2
+            exit 1
+          fi
+          if ! grep -q "^## \[${VERSION}\]" CHANGELOG.md; then
+            echo "error: CHANGELOG.md has no '## [${VERSION}]' section" >&2
+            exit 1
+          fi
+          if ! grep -q "^pkgver=${VERSION}$" packaging/arch/lugsnap-bin/PKGBUILD; then
+            echo "error: lugsnap-bin PKGBUILD pkgver does not match '$VERSION'" >&2
+            exit 1
+          fi
+          if ! grep -q "^pkgver=${VERSION}$" packaging/arch/lugsnap-git/PKGBUILD; then
+            echo "error: lugsnap-git PKGBUILD base pkgver does not match '$VERSION'" >&2
+            exit 1
+          fi
+          echo "Validated authorized version candidate: v${VERSION}"
+
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libfontconfig1-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            fonts-dejavu-core \
+            shellcheck
+
+      - name: Validate scripts
+        run: |
+          bash -n scripts/print.sh scripts/package-release.sh
+          shellcheck scripts/print.sh scripts/package-release.sh
+
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+
+      - name: Check workspace
+        run: cargo check --workspace --all-targets --locked
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+
+      - name: Run tests
+        run: cargo test --workspace --all-targets --locked
+
+      - name: Build release binaries
+        run: cargo build --workspace --release --locked
+
+      - name: Validate startup and version reporting
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          cli_version="$(./target/release/lugsnap --version)"
+          desktop_version="$(./target/release/lugsnap-desktop --version)"
+          test "$cli_version" = "lugsnap ${VERSION}"
+          test "$desktop_version" = "lugsnap-desktop ${VERSION}"
+          # Headless config/info startup smoke test with isolated directories.
+          tmp_home="$(mktemp -d)"
+          trap 'rm -rf -- "$tmp_home"' EXIT
+          HOME="$tmp_home" XDG_CONFIG_HOME="$tmp_home/config" XDG_CONFIG_DIRS="$tmp_home/xdg" \
+            ./target/release/lugsnap config show --json > "$tmp_home/config.json"
+          grep -q '"version":1' "$tmp_home/config.json"
+          echo "$cli_version / $desktop_version"
+          echo "Release archive will be named lugsnap-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+
+      - name: Package release archive and checksums
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          scripts/package-release.sh "$VERSION" dist/release
+          archive="dist/release/lugsnap-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          tar -tzf "$archive"
+          actual="$(sha256sum "$archive" | awk '{print $1}')"
+          expected="$(sed -n "s/^sha256sums=('\([0-9a-f]\{64\}\)')$/\1/p" packaging/arch/lugsnap-bin/PKGBUILD)"
+          if [[ -z "$expected" ]]; then
+            echo "error: lugsnap-bin PKGBUILD must contain one real SHA-256 digest (no SKIP)" >&2
+            exit 1
+          fi
+          if [[ "$actual" != "$expected" ]]; then
+            echo "error: release archive SHA-256 ${actual} does not match lugsnap-bin PKGBUILD ${expected}" >&2
+            echo "Update packaging/arch/lugsnap-bin/PKGBUILD sha256sums to this verified archive digest and re-run." >&2
+            exit 1
+          fi
+          echo "Archive digest matches lugsnap-bin PKGBUILD: $actual"
+
+      - name: Verify release license and publish
+        if: ${{ !inputs.dry_run }}
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f LICENSE ]]; then
+            echo "error: release publication blocked: no LICENSE file exists." >&2
+            echo "Decision required: the project owner must select a license and add LICENSE before redistribution." >&2
+            exit 1
+          fi
+          if ! grep -Eq '^license = "[^"]+"' Cargo.toml; then
+            echo "error: release publication blocked: Cargo.toml has no workspace license field." >&2
+            exit 1
+          fi
+          tag="v${VERSION}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "error: tag ${tag} already exists; releases are never overwritten" >&2
+            exit 1
+          fi
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "error: GitHub Release ${tag} already exists" >&2
+            exit 1
+          fi
+          notes="$(mktemp)"
+          trap 'rm -f -- "$notes"' EXIT
+          awk -v version="$VERSION" '
+            $0 ~ "^## \\[" version "\\]" { capture = 1; next }
+            capture && /^## \[/ { exit }
+            capture { print }
+          ' CHANGELOG.md > "$notes"
+          if ! grep -q '[^[:space:]]' "$notes"; then
+            echo "error: no release notes found for ${VERSION}" >&2
+            exit 1
+          fi
+          archive="dist/release/lugsnap-${VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+          gh release create "$tag" "$archive" dist/release/SHA256SUMS \
+            --title "lugsnap ${VERSION}" \
+            --notes-file "$notes" \
+            --target "$GITHUB_SHA"
+        # Publishing only happens after license validation, full tests/build,
+        # archive checksum verification against lugsnap-bin, and explicit
+        # dry_run=false with an explicitly supplied version.
+
+      - name: Note dry-run result
+        if: ${{ inputs.dry_run }}
+        run: echo "Dry run complete: no tag, no GitHub Release, and no published binaries were created."

@@ -1,0 +1,46 @@
+# Maintainer: Ramon-Ariel-ET12 <128050805+Ramon-Ariel-ET12@users.noreply.github.com>
+# lugsnap-bin: installs the official prebuilt GitHub Release archive for the
+# exact pkgver. Release publication is gated on the project owner selecting a
+# license; see packaging/arch/README.md.
+
+pkgname=lugsnap-bin
+pkgver=0.0.1
+pkgrel=1
+pkgdesc="Native Wayland screenshot capture and fullscreen image editor with OCR (prebuilt)"
+arch=('x86_64')
+url="https://github.com/Ramon-Ariel-ET12/lugsnap"
+license=('custom')
+depends=('fontconfig' 'freetype2' 'expat' 'libpng' 'brotli' 'bzip2' 'zlib' 'gcc-libs' 'wayland' 'libxkbcommon' 'ttf-dejavu')
+optdepends=(
+  'wl-clipboard: copy images and OCR text to the clipboard'
+  'tesseract: OCR text recognition engine'
+  'tesseract-data-eng: English OCR language data'
+)
+provides=('lugsnap')
+conflicts=('lugsnap' 'lugsnap-git')
+backup=('etc/xdg/lugsnap/config.toml')
+source=("https://github.com/Ramon-Ariel-ET12/lugsnap/releases/download/v${pkgver}/lugsnap-${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
+sha256sums=('79ed20270ace51ab22c2f1624ae9a63d650645748393f2b8406d08db7d287f91')
+
+prepare() {
+  cd "$srcdir/lugsnap-${pkgver}-x86_64-unknown-linux-gnu"
+  chmod 0755 lugsnap lugsnap-desktop print.sh
+}
+
+package() {
+  cd "$srcdir/lugsnap-${pkgver}-x86_64-unknown-linux-gnu"
+
+  install -Dm755 lugsnap "$pkgdir/usr/bin/lugsnap"
+  install -Dm755 lugsnap-desktop "$pkgdir/usr/bin/lugsnap-desktop"
+
+  # System-wide defaults; pacman manages upgrades via backup/.pacnew.
+  install -Dm644 config.example.toml "$pkgdir/etc/xdg/lugsnap/config.toml"
+
+  install -Dm755 print.sh "$pkgdir/usr/share/lugsnap/scripts/print.sh"
+  install -Dm644 config.example.toml "$pkgdir/usr/share/doc/$pkgname/config.example.toml"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 CHANGELOG.md "$pkgdir/usr/share/doc/$pkgname/CHANGELOG.md"
+  if [[ -f LICENSE ]]; then
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  fi
+}

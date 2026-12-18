@@ -1,0 +1,36 @@
+pkgbase = lugsnap-git
+	pkgdesc = Native Wayland screenshot capture and fullscreen image editor with OCR
+	pkgver = 0.0.1
+	pkgrel = 1
+	url = https://github.com/Ramon-Ariel-ET12/lugsnap
+	arch = x86_64
+	arch = aarch64
+	license = custom
+	makedepends = git
+	makedepends = pkgconf
+	makedepends = rust
+	makedepends = wayland
+	makedepends = libxkbcommon
+	makedepends = fontconfig
+	depends = fontconfig
+	depends = freetype2
+	depends = expat
+	depends = libpng
+	depends = brotli
+	depends = bzip2
+	depends = zlib
+	depends = gcc-libs
+	depends = wayland
+	depends = libxkbcommon
+	depends = ttf-dejavu
+	optdepends = wl-clipboard: copy images and OCR text to the clipboard
+	optdepends = tesseract: OCR text recognition engine
+	optdepends = tesseract-data-eng: English OCR language data
+	provides = lugsnap
+	conflicts = lugsnap
+	conflicts = lugsnap-bin
+	backup = etc/xdg/lugsnap/config.toml
+	source = git+https://github.com/Ramon-Ariel-ET12/lugsnap.git#branch=main
+	sha256sums = SKIP
+
+pkgname = lugsnap-git
