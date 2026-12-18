@@ -1,0 +1,29 @@
+---
+title: Select and rotate
+description: Select annotations, move/resize/rotate them, and undo or cancel gestures.
+---
+
+## What it does
+
+The Select tool (`V`) selects annotations and lets you move, resize, rotate, edit style/size, or delete them. It does not select OCR text; when OCR interaction is active, OCR owns pointer selection (exit OCR first to edit annotations).
+
+## How to use it
+
+- Click an annotation to select it (topmost wins); click empty canvas to deselect.
+- Drag inside the selection to move. Pixels, bounds, and dimension labels update live.
+- Drag any of the eight handle squares to resize. Handles follow annotation rotation; resizing preserves rotation and the opposite anchor.
+- Drag the circular rotation handle on the stem above the selection box (flips below near the top edge) to rotate around the center; pixels and the oriented selection outline update live.
+- Bottom options edit shape border color, explicit Fill checkbox, Fill color (only when Fill is enabled for rectangles/ellipses), Stroke, Opacity, Width/Height; text options edit color/font size/bold/italic/alignment.
+- `Delete` removes the selection; `Ctrl+Z`/`Ctrl+Shift+Z` undo/redo.
+- Compatible shapes can be selected/moved/resized/rotated while a shape tool is active.
+
+## Cancellation and undo
+
+- Each pointer gesture commits exactly one undo step on release.
+- Escape during a move/resize/rotate restores the prior committed geometry and pixels with no history entry.
+- A pointer release after Escape cancellation is a no-op.
+
+## Limitations
+
+- Rotation is per annotation; text rotates as a block, not per glyph.
+- OCR text cannot be moved, resized, or edited.

@@ -1,0 +1,156 @@
+---
+title: Configuration reference
+description: TOML configuration schema, defaults, environment behavior, filenames, and OCR settings.
+---
+
+lugsnap reads TOML from:
+
+```text
+$XDG_CONFIG_HOME/lugsnap/config.toml
+```
+
+Fallback when `XDG_CONFIG_HOME` is unset: `$HOME/.config/lugsnap/config.toml`. A missing file uses all defaults. Unknown fields, unsupported `version`, invalid tools/themes/languages, empty OCR languages, malformed/conflicting shortcuts, invalid filename patterns, and invalid extensions are configuration errors. A complete validated example is also available in the repository as `config.example.toml`.
+
+## Complete example (defaults unless noted)
+
+```toml
+version = 1
+
+[desktop]
+start_fullscreen = true
+
+[capture]
+include_cursor = true
+capture_all_outputs = true
+# preferred_output = "DP-1"
+
+[paths]
+output_dir = ""
+
+[files]
+filename_pattern = "%Y-%m-%d-%H-%M-%S"
+extension = "png"
+
+[editor]
+default_tool = "select"
+show_toolbar = true
+fit_image_on_open = true
+confirm_before_discarding = true
+
+[editor.shortcuts]
+select = "V"
+crop = "X"
+detect_text = "O"
+text = "T"
+rectangle = "R"
+ellipse = "C"
+arrow = "A"
+line = "L"
+freehand = "D"
+blur = "B"
+pixelate = "P"
+undo = "Ctrl+Z"
+redo = "Ctrl+Shift+Z"
+save = "Ctrl+S"
+copy = "Ctrl+C"
+delete = "Delete"
+escape = "Escape"
+zoom_in = "+"
+zoom_out = "-"
+fit = "0"
+
+[ocr]
+enabled = true
+engine = "tesseract"
+languages = ["eng"]
+
+[ui]
+theme = "system"
+```
+
+## Section reference
+
+### Top level
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `version` | integer | required | Must be `1`. |
+| `[desktop]` | table | — | Window defaults. |
+| `[capture]` | table | — | Capture defaults. |
+| `[paths]` | table | — | Output directory. |
+| `[files]` | table | — | Filename pattern/extension. |
+| `[editor]` | table | — | Editor defaults. |
+| `[editor.shortcuts]` | table | — | Configurable key bindings. |
+| `[ocr]` | table | — | OCR engine/languages. |
+| `[ui]` | table | — | Theme selection. |
+
+### `[desktop]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `start_fullscreen` | bool | `true` | Open editor fullscreen. Overridden by `--windowed`/`--fullscreen`. |
+
+### `[capture]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `include_cursor` | bool | `true` | Ask compositor to paint cursor into captured frames. |
+| `capture_all_outputs` | bool | `true` | Capture and compose all outputs in logical layout. If `false`, capture `preferred_output` (or require `--monitor` when multiple outputs exist). |
+| `preferred_output` | string (optional) | unset | Output connector name (for example `DP-1`) used when `capture_all_outputs = false`. |
+
+### `[paths]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `output_dir` | string | `""` | Default export directory. Empty resolves dynamically to `<XDG Pictures user dir>/Screenshoots` (exact spelling) via `xdg-user-dir PICTURES`, then a safe non-shell parse of `user-dirs.dirs`, then `$HOME/Pictures/Screenshoots`. Empty is normalized to dynamic resolution, never serialized as a hardcoded localized path. |
+
+### `[files]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `filename_pattern` | string | `"%Y-%m-%d-%H-%M-%S"` | Local-time chrono strftime pattern for default exports. Must render one safe filename: rejects `/`, `\`, `.`/`..` traversal, path separators, control characters, invalid directives. Write `%%` for literal `%`. |
+| `extension` | string | `"png"` | Extension without leading dot, ASCII alphanumeric, max 16 bytes. lugsnap always writes PNG-encoded data under this extension. |
+
+Collision-safe export uses exclusive file creation; same-second collisions create `-001`, `-002`, ... Existing files are never overwritten in default export mode. Explicit `-o` paths are used verbatim and may overwrite.
+
+### `[editor]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `default_tool` | string | `"select"` | Initial editor tool: `select`, `crop`, `text`, `rectangle`, `ellipse`, `arrow`, `line`, `freehand`, `blur`, `pixelate`. Overridden by `--initial-tool`. |
+| `show_toolbar` | bool | `true` | Show the top toolbar. |
+| `fit_image_on_open` | bool | `true` | Start fitted to canvas; `false` starts at 100%. |
+| `confirm_before_discarding` | bool | `true` | Prompt before closing with unsaved edits; `false` closes/discards immediately. |
+
+### `[editor.shortcuts]`
+
+All 20 actions are configurable; defaults are shown in the complete example above and in [Keyboard shortcuts](/reference/keyboard-shortcuts/). Chord format: optional `Ctrl`, `Shift`, `Alt` modifiers joined with `+`, plus a single character or named key (`Delete`, `Backspace`, `Escape`, `Enter`, `Tab`, `Space`, arrows, `Plus`, `Minus`). Case-insensitive; malformed chords and conflicting bindings are rejected with both action names.
+
+Example remap:
+
+```toml
+[editor.shortcuts]
+detect_text = "F2"
+save = "Ctrl+Shift+S"
+```
+
+### `[ocr]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `enabled` | bool | `true` | Enable OCR tool/button/shortcut. When false, OCR actions report disabled status. |
+| `engine` | string | `"tesseract"` | Only `tesseract` is supported. |
+| `languages` | array of strings (non-empty) | `["eng"]` | Tesseract language codes joined with `+` (for example `["eng", "spa"]` → `eng+spa`). Every segment is validated against `tesseract --list-langs` before recognition; missing packs report missing/available languages and install hints—no silent fallback. |
+
+### `[ui]`
+
+| Key | Type | Default | Description |
+|---|---|---|---|
+| `theme` | string | `"system"` | `system` follows Slint/Palette color scheme; `dark` and `light` force a theme. |
+
+## Environment and CLI precedence
+
+- `XDG_CONFIG_HOME` locates `lugsnap/config.toml`; it does not change the Pictures directory. Pictures resolution supports localized/UTF-8 paths and `$HOME`/`${HOME}` expansion in `user-dirs.dirs` without executing a shell.
+- CLI overrides config: `--windowed`/`--fullscreen` overrides `[desktop] start_fullscreen`; `--initial-tool` overrides `[editor] default_tool`; `-o` overrides saved output destination; `--monitor` overrides capture output selection; `ocr --language` skips config loading so a broken config cannot block explicit language OCR.
+- `lugsnap config show` prints the config path, effective values, resolved default output directory, and effective shortcuts in human output; `--json` emits the raw parsed config (including `output_dir: null` when unset) without resolving the default directory.
+- `$LUGSNAP_BIN` can override the binary used by `scripts/print.sh`.

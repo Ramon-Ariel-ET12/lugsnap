@@ -1,0 +1,37 @@
+# Testing strategy
+
+## Automated layers
+
+- **Unit tests** — domain geometry/OCR/files/shortcuts, config validation, editor document/raster/viewport/rotation/undo, OCR hOCR parser, OCR text layout/selection, region geometry/cache/staleness, payload round-trip, popup state, preview path construction, text editing state, controller bottom context/shortcut priority.
+- **Integration tests** — CLI command behavior with isolated HOME/XDG sandboxes and fake `tesseract`/desktop scripts; export path/name/collision tests; config example validation; editor document rendering tests.
+- **Gated live OCR test** — `crates/ocr/tests/live_tesseract.rs` runs real Tesseract on `fixtures/hello.png` when system `tesseract` with `eng` data is available; verifies text, real per-character boxes (proportional widths, not uniform division), confidence, languages, and missing-language diagnostics. Skips with a notice when unavailable.
+- **Documentation tests** — `web` build (Astro/Starlight), `npm run check-links` for built-site internal links/anchors/base-prefix correctness, and `npm run check-repo-links` for relative Markdown links across README, CHANGELOG, `/docs`, and `/web` content (both run in CI).
+
+Run gates:
+
+```bash
+cargo fmt --all -- --check
+cargo check --workspace --all-targets --locked
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+cargo test --workspace --all-targets --locked
+cargo test -p lugsnap-ocr --test live_tesseract -- --nocapture
+cargo build --workspace --locked
+cd web && npm ci && npm run check && npm run build && npm run check-links && npm run check-repo-links
+```
+
+## What headless tests do not cover
+
+- Live Wayland capture protocols/real compositor output composition (mock metadata/frames are tested).
+- Slint window focus, real keyboard modifier propagation, hardware mouse, and actual compositor fullscreen policy.
+- Clipboard ownership across real applications (unit tests use mock clipboard; manual `wl-paste` checks verify `wl-copy`).
+
+## Live verification workflow
+
+1. Build debug/release binaries.
+2. Use `lugsnap info --json` to verify protocol/output/tool discovery.
+3. Launch on the host Wayland session (windowed or fullscreen) and capture screenshots as evidence.
+4. Exercise OCR with a multi-paragraph test image: automatic full scan, drag selection, multi-line/paragraph selection, double-click word, triple-click line, Select all, Copy/Copy All with `wl-paste`, zoom in/out + Fit, optional region OCR, Escape behavior.
+5. Verify clipboard content in an external application or `wl-paste`.
+6. Record environment limitations honestly; never claim unexecuted live checks as live.
+
+See [Manual Wayland verification](manual-wayland.md) for exact checks and host constraints.

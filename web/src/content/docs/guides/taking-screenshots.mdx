@@ -1,0 +1,30 @@
+---
+title: Taking screenshots
+description: Capture the desktop or a single output with lugsnap.
+---
+
+## What it does
+
+Captures the current desktop through native Wayland protocols and opens the fullscreen editor, or saves/copies without editing with `--no-edit`.
+
+## How to use it
+
+```bash
+lugsnap capture                          # whole desktop, open editor
+lugsnap capture --no-edit                # save raw capture to default directory
+lugsnap capture --no-edit -o shot.png    # save to explicit file
+lugsnap capture --monitor HDMI-A-1       # capture one named output
+lugsnap capture --no-edit --copy         # capture and copy PNG to clipboard
+lugsnap capture --windowed               # development windowed editor
+lugsnap capture --initial-tool arrow     # start editor with a tool
+```
+
+- Capture includes all outputs composed in their real logical layout by default (`[capture] capture_all_outputs = true`).
+- Set `capture_all_outputs = false` with `preferred_output = "HDMI-A-1"` (or pass `--monitor`) to capture one output. If multiple outputs exist and none is selected, capture reports an error.
+- `--no-edit` conflicts with editor-only flags (`--fullscreen`, `--windowed`, `--initial-tool`).
+- Capture fails before opening the editor on unsupported sessions/protocols or invalid outputs.
+
+## Limitations
+
+- Linux Wayland with wlroots-compatible capture support only; no X11/portal fallback.
+- Physical multi-monitor composition is implemented and unit-tested with mixed scales/rotation/negative positions; verify your exact monitor arrangement manually.

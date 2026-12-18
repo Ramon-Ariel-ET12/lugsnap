@@ -1,0 +1,21 @@
+---
+title: Zoom and pan
+description: Zoom around the cursor, pan with the middle mouse button, and fit the image.
+---
+
+## What it does
+
+Changes only the view. The source image, crop, annotations, and OCR results are unchanged.
+
+## How to use it
+
+- **Mouse wheel:** wheel up zooms in, wheel down zooms out, keeping the image point under the cursor fixed.
+- **Middle-button drag:** pan the image.
+- **Zoom buttons:** bottom-right `-`/`+`, or shortcuts `-`/`+`.
+- **Fit:** bottom-right Fit button, `0`, or context menu **Fit image**; centers the image in the canvas.
+- Zoom is clamped to a safe range; wheel input is ignored during active drags.
+- OCR selection, region overlays, and annotation selection recalculate from the same viewport transform under zoom/pan.
+
+## Limitations
+
+- `[editor] fit_image_on_open = false` starts at 100% instead of fitted.

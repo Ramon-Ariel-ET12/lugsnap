@@ -1,0 +1,21 @@
+---
+title: Saving and copying
+description: Save screenshots to disk or copy images and OCR text to the clipboard.
+---
+
+## Saving
+
+Press `Ctrl+S` or click the Save toolbar button to render the current composition (crop + privacy effects + annotations) as lossless PNG and exit.
+
+- **Default location:** `<XDG Pictures user directory>/Screenshoots` (exact spelling), resolved from `xdg-user-dir PICTURES`, then `$XDG_CONFIG_HOME/user-dirs.dirs` (fallback `~/.config/user-dirs.dirs`), then `$HOME/Pictures/Screenshoots`.
+- **Default filename:** local time `%Y-%m-%d-%H-%M-%S.png`. Same-second collisions create `-001`, `-002`, ... without overwriting existing files.
+- **Explicit path:** pass `-o /path/to/file.png` when opening/capturing; editor saves use that path verbatim and may overwrite it. Missing parent directories are reported as errors.
+- **Custom naming:** configure `[files] filename_pattern` (chrono strftime directives) and `extension` in config; lugsnap always writes PNG data under the configured suffix.
+
+`capture --no-edit` saves the raw capture without opening the editor; `-o` and `-c/--copy` apply.
+
+## Clipboard
+
+- **Image copy:** outside OCR, `Ctrl+C` or the Copy toolbar button renders the PNG to the Wayland clipboard (`wl-copy`) and exits.
+- **OCR text copy:** while OCR interaction is active, `Ctrl+C` copies selected recognized text and does not exit the editor. Use the bottom **Copy** or **Copy All** controls, or select all with `Ctrl+A` first.
+- Clipboard operations require `wl-copy` from `wl-clipboard`; copy failures are shown in the status strip without closing the editor.

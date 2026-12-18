@@ -1,0 +1,27 @@
+---
+title: Crop
+description: Crop screenshots non-destructively with immediate preview, handles, and presets.
+---
+
+## What it does
+
+Crop defines the exported/viewed composition without modifying the source image or annotation coordinates. It applies immediately—there is no Apply button.
+
+## How to use it
+
+- Press `X` and drag a region; release to commit the crop.
+- Outside the crop is dimmed, the selected area stays clear, and the crop border + eight handles remain adjustable.
+- Drag inside the crop to move it; drag handles (including at full-image edges) to resize.
+- Bottom presets: `Free`, `16:9`, `4:3`, `1:1`, plus `Reset` to restore the full source.
+- Switching tools keeps the crop; returning to Crop shows the full source with the existing crop overlay. Copy/Save/Export use the cropped composition.
+
+## Escape and undo
+
+- Escape during an unfinished crop drag cancels the drag.
+- Escape while still in Crop after a released crop change cancels the crop session: it restores the crop from when Crop was entered (typically full image, or a previously committed crop) and returns to Select with status `Crop cancelled`.
+- Switching to another tool commits/preserves the crop.
+- Undo/redo restore crop states as steps.
+
+## Limitations
+
+- Aspect presets reshape the active crop relative to its center; annotation positions remain in source coordinates and are clipped at render.

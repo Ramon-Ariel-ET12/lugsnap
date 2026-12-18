@@ -1,0 +1,54 @@
+---
+title: OCR text selection
+description: Recognize text automatically from the full image or a selected region, then select and copy it like text in an editor.
+---
+
+## What it does
+
+Recognizes text in the screenshot with system Tesseract and overlays read-only text selection. Activating OCR scans the entire current image automatically; optional regional OCR is available as a secondary action.
+
+OCR runs asynchronously in the background, displays a subtle processing indicator, validates requested language packs before recognition, and reports missing packs with available languages and install hints.
+
+## Requirements
+
+- System `tesseract` 5.x on `PATH`.
+- Installed language data for every configured language code (for example `tesseract-data-eng`; default `[ocr] languages = ["eng"]`).
+- OCR input is the current composition with active crop and privacy effects (blur/pixelate); ordinary annotations are excluded.
+- The original screenshot and crop are never modified by OCR.
+
+## Workflow
+
+1. Click the OCR toolbar button or press `O`.
+2. **Full image recognition starts immediately**—no region drag is required. A processing indicator appears while recognition runs.
+3. When ready, recognized text overlays are selectable like text in a read-only editor:
+   - **Click** recognized text to place a caret; click far outside text to clear selection.
+   - **Drag** across characters, words, lines, or paragraphs to select a continuous range in natural reading order, preserving spaces, line breaks, and paragraph breaks.
+   - **Double-click** a word to select it.
+   - **Triple-click** a line to select it.
+   - **Ctrl+A** selects all recognized text. The bottom **Select all** button does the same.
+   - **Ctrl+C** copies the selected OCR text and does not copy/exit the image. The bottom **Copy** button also copies selected text; **Copy All** copies all recognized text in the active OCR region.
+   - **Select region** (bottom bar) is the optional secondary workflow: drag a region (dimmed outside, clear inside, crop-style) to recognize only that region. Recognition starts automatically on release. While choosing a region, **Cancel** exits OCR mode and **Full image** scans the full image instead; Escape cancels the region interaction. The top OCR button always scans the full image.
+   - **Close** or Escape exits OCR mode; Escape clears an active text selection first, then exits OCR mode.
+4. Recognized text is read-only: it cannot be edited, moved, resized, or used to create annotations. Recognized words get unfilled rectangular scan outlines (no fill or handles); selected ranges use a native-looking selection highlight and a caret when only a position is chosen.
+
+## Natural text formatting
+
+Copying preserves:
+
+- Reading order across blocks, lines, and words.
+- Spaces between words (including punctuation attachment rules so commas/periods are not padded incorrectly).
+- Line breaks within blocks and blank lines between paragraphs.
+- Unicode/UTF-8 characters including accented letters and punctuation.
+
+## Cache and errors
+
+- Results are cached by source revision and target (full image or region). Zoom, pan, and ordinary annotation edits do not invalidate OCR; crop/privacy changes do.
+- Selecting a new region or image state invalidates prior results; stale background results are discarded.
+- Missing language diagnostics list missing languages, available languages, and package hints (for example `tesseract-data-spa` / `tesseract-ocr-spa`). Use **Retry** or **Dismiss** in the error banner/bottom bar.
+- Escape cancels optional region drags, discards in-flight processing results when they return, and clears selection/exits OCR mode without saving or copying.
+
+## Limitations
+
+- No inline language picker in the UI; edit `[ocr] languages` in config.
+- Physical `Ctrl+A`/`Ctrl+C` depend on compositor modifier propagation; on virtual-keyboard test setups, modifier state may not reach the client. The controller handles these shortcuts with priority while OCR is active.
+- Character selection precision follows Tesseract's character boxes; words without engine character boxes fall back to word-level units.

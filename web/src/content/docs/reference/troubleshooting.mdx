@@ -1,0 +1,40 @@
+---
+title: Troubleshooting
+description: Resolve common capture, fullscreen, clipboard, OCR, and configuration issues.
+---
+
+## Capture fails
+
+- Verify a Wayland session: `echo $WAYLAND_DISPLAY`; lugsnap requires native Wayland capture support.
+- Run `lugsnap info --json` and inspect reported outputs/protocols.
+- Unsupported session/missing protocol exits with code `3`. On wlroots compositors, update the compositor or use `WLR_FORCE_SCREENCOPY=1` only for fallback diagnosis.
+- `--monitor` name must match an output connector from `lugsnap info`.
+
+## Editor does not open fullscreen
+
+- lugsnap requests compositor fullscreen for app ID `io.github.ramon-ariel-et12.lugsnap`.
+- Some configurations (for example Hyprland with a fullscreen allowlist) downgrade fullscreen unless the app ID is allowlisted. Add it to your compositor policy or use `--windowed` explicitly.
+
+## Clipboard copy fails
+
+- Install `wl-clipboard` (`wl-copy` on `PATH`). Copy errors appear in the status strip and keep the editor open.
+- In OCR mode, `Ctrl+C` and the bottom Copy/Copy All controls copy OCR text, not the image. The top toolbar Copy icon copies the image and exits even while OCR is active; close OCR mode (`Close`/Escape) before using `Ctrl+C` if you want to copy the image.
+
+## OCR does not run
+
+- Install `tesseract` and language packs; check `tesseract --list-langs`.
+- Configured `[ocr] languages` must all be installed; diagnostics name missing packs, available packs, and package hints.
+- `[ocr] enabled = false` disables OCR actions.
+- Virtual keyboards may not propagate Ctrl modifiers; physical `Ctrl+A`/`Ctrl+C` is the supported path, and bottom Copy/Select all buttons are available as alternatives.
+
+## Configuration errors
+
+- Check `$XDG_CONFIG_HOME/lugsnap/config.toml` (or `~/.config/lugsnap/config.toml`) against the [Configuration reference](/configuration/).
+- Unknown fields, wrong `version`, invalid tool/theme/language/shortcut/filename values cause explicit errors naming the field.
+- `lugsnap config show` confirms resolved values, default output directory, and shortcuts.
+- `[paths] output_dir` empty resolves dynamically to `<XDG Pictures>/Screenshoots`; verify with `xdg-user-dir PICTURES` and `lugsnap config show`.
+
+## Edits or crop are missing
+
+- Saving/copying exports the current crop, privacy effects, and annotations. Switching away from Crop commits the crop; Reset restores full source.
+- Save/copy errors keep the editor open; check the status strip for filesystem or clipboard error details.

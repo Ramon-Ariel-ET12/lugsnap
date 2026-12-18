@@ -1,0 +1,24 @@
+---
+title: Copy and export
+description: Copy images/text and export screenshots to configured directories.
+---
+
+## What it does
+
+Exports the current non-destructive composition (crop → privacy effects → annotations) as lossless PNG, or copies image/OCR text to the Wayland clipboard.
+
+## How to use it
+
+- **Save & exit:** `Ctrl+S` or the Save toolbar icon. Writes PNG to the explicit `-o` destination or the default directory.
+- **Copy image & exit:** outside OCR, `Ctrl+C` copies PNG to clipboard and exits; the top toolbar Copy icon copies the image and exits regardless of OCR mode.
+- **Copy OCR text:** while OCR is active, `Ctrl+C` or bottom **Copy** copies selected text; **Copy All** copies all recognized text in the active OCR region. OCR copy does not exit. Use the bottom Copy/Copy All controls or `Ctrl+C` for OCR text, not the top toolbar Copy icon.
+- **CLI without editor:** `lugsnap capture --no-edit [-o file] [-c]`, `lugsnap open image.png -o out.png`.
+- **Default directory:** `<XDG Pictures>/Screenshoots` exact spelling, resolved from `xdg-user-dir PICTURES` → safe `user-dirs.dirs` parse → `$HOME/Pictures/Screenshoots`.
+- **Default filename:** local time `%Y-%m-%d-%H-%M-%S.png`; collisions add `-001`, `-002`, ...
+- **Custom filenames:** configure `[files] filename_pattern` and `extension`; lugsnap always writes PNG bytes under the configured extension.
+- **Explicit `-o`:** used verbatim, may overwrite; parent directory must exist.
+
+## Limitations
+
+- Output format is PNG only (input accepts PNG/PPM).
+- Clipboard requires `wl-copy`; unavailable clipboard shows an error and keeps the editor open.

@@ -1,0 +1,20 @@
+---
+title: Installation
+description: Install lugsnap from source on Linux Wayland.
+---
+
+lugsnap is currently installed by building from source. There are no packaged binaries, AUR packages, or tagged releases yet.
+
+## Requirements
+
+- Linux Wayland session with a wlroots-compatible compositor supporting `ext-image-copy-capture-v1` (preferred) or `zwlr-screencopy-v1` v3+.
+- Rust stable toolchain 1.95+ with Cargo.
+- Build dependencies: `pkg-config`, Wayland development headers, `libxkbcommon` development headers, Fontconfig development headers, and a sans-serif system font.
+- Optional runtime tools: `wl-copy` (`wl-clipboard`) for clipboard; `tesseract` plus language packs for OCR.
+
+## Steps
+
+1. [Install runtime dependencies for your distribution](/installation/runtime-dependencies/).
+2. On Arch Linux, see the tested package list in [Arch Linux](/installation/arch-linux/).
+3. [Build from source](/installation/building-from-source/).
+4. Bind `scripts/print.sh` to a key if desired; see [First screenshot](/getting-started/first-screenshot/).

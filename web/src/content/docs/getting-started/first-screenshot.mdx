@@ -1,0 +1,52 @@
+---
+title: First screenshot
+description: Capture your desktop and open the lugsnap editor.
+---
+
+## Capture and edit
+
+Run the helper script from a terminal first to verify the setup:
+
+```bash
+./scripts/print.sh
+```
+
+The script resolves the release/debug binary or `$LUGSNAP_BIN`, captures the desktop through Wayland, and launches the editor with PNG bytes over stdin.
+
+Bind it to Print in your compositor:
+
+**Hyprland**
+
+```ini
+bind = , Print, exec, /absolute/path/to/lugsnap/scripts/print.sh
+```
+
+Hyprland 0.57+ Lua-style configs can bind the same script using their `exec` dispatcher.
+
+**Sway**
+
+```ini
+bindsym Print exec /absolute/path/to/lugsnap/scripts/print.sh
+```
+
+## Windowed development run
+
+Pass `--windowed` directly or through the script:
+
+```bash
+./scripts/print.sh --windowed
+```
+
+## Opening an existing image
+
+```bash
+lugsnap open screenshot.png
+lugsnap open screenshot.png --windowed
+lugsnap open - < screenshot.png
+```
+
+Input files may be PNG or PPM; stdin accepts bounded PNG/PPM bytes without creating a temporary file.
+
+## Fullscreen behavior
+
+lugsnap sets the Wayland application ID `io.github.ramon-ariel-et12.lugsnap`. The editor requests native compositor fullscreen. On Hyprland, a fullscreen allowlist rule may be required to prevent the compositor from downgrading the request to a tiled/floating window; use `--windowed` when you explicitly want a window.

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://ramon-ariel-et12.github.io/lugsnap/sitemap-index.xml

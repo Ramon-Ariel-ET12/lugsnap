@@ -1,0 +1,35 @@
+---
+title: Keyboard shortcuts
+description: Default editor shortcuts, OCR selection keys, and how to cancel with Escape.
+---
+
+All 20 editor shortcuts are configurable in `[editor.shortcuts]` (see [Configuration](/configuration/)). Toolbar tooltips show effective bindings.
+
+## Defaults
+
+The complete default binding table lives in the [keyboard shortcuts reference](/reference/keyboard-shortcuts/). Frequently used keys:
+
+- `V` Select, `X` Crop, `O` OCR, `T` Text.
+- Shape shortcuts: Rectangle `R`, Ellipse `C`, Arrow `A`, Line `L`, Freehand `D`; Blur `B`, Pixelate `P`.
+- `Ctrl+Z` / `Ctrl+Shift+Z` undo/redo; `Ctrl+S` save & exit; `Ctrl+C` copy (OCR text while OCR is active, image otherwise).
+- `+` / `-` zoom, `0` Fit, `Escape` cancel.
+
+## OCR text selection keys
+
+| Key | Action |
+|---|---|
+| `O` or OCR button | Start full-image OCR immediately |
+| Drag | Select a continuous text range in reading order |
+| Double-click | Select a word |
+| Triple-click | Select a line |
+| `Ctrl+A` | Select all recognized text (also **Select all**) |
+| `Ctrl+C` | Copy selected OCR text without exiting (also **Copy**) |
+| `Escape` | Clear selection/caret; press again to exit OCR mode |
+
+## Escape precedence
+
+Escape cancels in this order: unsaved dialog → popup/context menu → inline text edit → OCR region drag / processing / selection / OCR mode → active editor drag gesture → Crop-session change → annotation selection → non-Select tool → close/unsaved prompt. It never applies a crop, commits text, copies, or saves.
+
+## Key conflicts
+
+`C` selects Ellipse and `Ctrl+C` copies; with OCR active, `Ctrl+C` copies OCR text and does not exit. Plain `C` outside OCR still selects Ellipse. Typing in inline text suppresses global shortcuts.

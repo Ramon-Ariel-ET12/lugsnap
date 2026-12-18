@@ -1,0 +1,29 @@
+---
+title: Runtime dependencies
+description: System libraries and optional tools required by lugsnap.
+---
+
+## Required
+
+| Dependency | Purpose |
+|---|---|
+| Linux Wayland session with wlroots-compatible compositor | Native capture via `ext-image-copy-capture-v1` or `zwlr-screencopy-v1` |
+| Wayland client libraries, `libxkbcommon`, Fontconfig | Slint window, input, and text rendering |
+| A sans-serif system font (for example DejaVu Sans) | Editor text annotations and UI |
+| Rust stable 1.95+ / Cargo | Building from source |
+
+## Optional
+
+| Dependency | Purpose | Behavior when missing |
+|---|---|---|
+| `wl-copy` from `wl-clipboard` | Copy images and OCR text to clipboard | Copy operations report a missing-program error |
+| `tesseract` 5.x | OCR text recognition | OCR reports a missing-dependency diagnostic |
+| Tesseract language packs (for example `eng`, `spa`) | Language models for recognition | Missing packs are listed with available languages and install hints |
+
+`grim` and `slurp` are not used by lugsnap and are not required.
+
+## Wayland compositor requirements
+
+- Hyprland, Sway, or another wlroots-based compositor implementing one of the supported capture protocols.
+- For real compositor-managed fullscreen, the compositor must allow fullscreen for app ID `io.github.ramon-ariel-et12.lugsnap` if it uses a strict fullscreen allowlist.
+- X11 and XDG desktop portal capture are not supported.

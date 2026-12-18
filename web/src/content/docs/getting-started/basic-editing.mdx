@@ -1,0 +1,16 @@
+---
+title: Basic editing workflow
+description: Crop, annotate, redact, recognize text, and save or copy a screenshot.
+---
+
+The editor opens with the Select tool active. The top toolbar contains tools; the bottom contextual bar shows options for the active tool or selection; the status strip shows operation/error feedback.
+
+## Typical steps
+
+1. **Crop** — press `X`, drag a region, and release. The crop applies immediately; adjust with handles, presets, or **Reset**. Switching tools keeps the crop.
+2. **Annotate** — use Shapes (`Rectangle`, `Ellipse`, `Arrow`, `Line`, `Freehand`), Text (`T`), Blur (`B`), and Pixelate (`P`). Bottom options edit color/fill/stroke/opacity/size or text styling.
+3. **Select and adjust** — press `V`; click an annotation to move, drag handles to resize, or drag the circular rotation handle to rotate. `Delete` removes it. Escape cancels a drag without committing.
+4. **Recognize text** — press `O` or click the OCR toolbar button. The full image is recognized automatically; drag across recognized text to select it, double-click for a word, triple-click for a line, and press `Ctrl+C` or use **Copy**/**Copy All**. See [OCR text selection](/guides/ocr/).
+5. **Export** — press `Ctrl+S` to save and exit, press `Ctrl+C` outside OCR to copy the PNG and exit, or use the toolbar Copy/Save buttons.
+
+Every edit is non-destructive until export; undo/redo holds up to 64 steps. Escape always cancels the current interaction and never saves, copies, or applies a crop.

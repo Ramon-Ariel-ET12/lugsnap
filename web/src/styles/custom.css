@@ -1,0 +1,36 @@
+:root {
+  --sl-font: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --sl-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sl-line-height: 1.65;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #dbeafe;
+  --sl-color-accent: #0b6fd6;
+  --sl-color-accent-high: #0a3f7a;
+}
+
+:root[data-theme='dark'] {
+  --sl-color-accent-low: #102a43;
+  --sl-color-accent: #65b3ff;
+  --sl-color-accent-high: #bfe1ff;
+}
+
+.sl-markdown-content h1,
+.sl-markdown-content h2,
+.sl-markdown-content h3 {
+  letter-spacing: -0.015em;
+}
+
+.sl-markdown-content table {
+  font-size: 0.95rem;
+}
+
+.sl-markdown-content code:not(pre code) {
+  border-radius: 4px;
+  padding: 0.1em 0.35em;
+}
+
+.sl-markdown-content .expressive-code {
+  margin-block: 1rem;
+}

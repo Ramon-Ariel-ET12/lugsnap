@@ -1,0 +1,41 @@
+---
+title: Keyboard shortcuts
+description: Complete default shortcut reference and configuration keys.
+---
+
+Defaults for all configurable actions in `[editor.shortcuts]`:
+
+| Config key | Default | Action |
+|---|---|---|
+| `select` | `V` | Select/move/resize/rotate annotations |
+| `crop` | `X` | Crop tool |
+| `detect_text` | `O` | Run OCR on full image |
+| `text` | `T` | Text tool |
+| `rectangle` | `R` | Rectangle tool |
+| `ellipse` | `C` | Ellipse tool |
+| `arrow` | `A` | Arrow tool |
+| `line` | `L` | Line tool |
+| `freehand` | `D` | Freehand tool |
+| `blur` | `B` | Blur privacy tool |
+| `pixelate` | `P` | Pixelate privacy tool |
+| `undo` | `Ctrl+Z` | Undo |
+| `redo` | `Ctrl+Shift+Z` | Redo |
+| `save` | `Ctrl+S` | Save & exit |
+| `copy` | `Ctrl+C` | Copy image & exit outside OCR; copy OCR text while OCR active |
+| `delete` | `Delete` | Delete selected annotation |
+| `escape` | `Escape` | Cancel current interaction |
+| `zoom_in` | `+` | Zoom in |
+| `zoom_out` | `-` | Zoom out |
+| `fit` | `0` | Fit image |
+
+## Fixed OCR navigation keys
+
+| Key | Action while OCR active |
+|---|---|
+| `Ctrl+A` | Select all recognized text |
+| `Ctrl+C` | Copy selected OCR text (does not exit) |
+| `Double-click` | Select word |
+| `Triple-click` | Select line |
+| `Escape` | Clear selection/caret; press again to exit OCR mode |
+
+There is no UI toggle for selection modes; dragging always selects continuous text ranges, with double/triple click shortcuts for word/line selection. See [Configuration](/configuration/) for chord syntax and conflict validation.

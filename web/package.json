@@ -1,0 +1,30 @@
+{
+  "name": "lugsnap-docs",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "sync:changelog": "node scripts/sync-changelog.mjs",
+    "predev": "npm run sync:changelog",
+    "dev": "astro dev",
+    "prebuild": "npm run sync:changelog",
+    "build": "astro build",
+    "preview": "astro preview",
+    "check": "astro check",
+    "check-links": "node scripts/check-links.mjs",
+    "check-repo-links": "node scripts/check-repo-links.mjs"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "^7.4.0",
+    "@astrojs/sitemap": "3.7.8",
+    "@astrojs/starlight": "0.43.3",
+    "astro": "7.5.2"
+  },
+  "devDependencies": {
+    "@astrojs/check": "0.9.12",
+    "typescript": "6.0.3"
+  }
+}

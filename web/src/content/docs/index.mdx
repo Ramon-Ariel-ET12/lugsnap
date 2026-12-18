@@ -1,0 +1,30 @@
+---
+title: Overview
+description: Native Wayland screenshot capture and fullscreen editor with OCR text selection, annotations, and configurable PNG export.
+template: doc
+---
+
+lugsnap is a native Linux/Wayland screenshot tool written in Rust and Slint. Press Print, capture through native Wayland protocols, edit the screenshot in a fullscreen editor, select recognized text with OCR, and save or copy the result.
+
+## Main capabilities
+
+- **Native capture** through `ext-image-copy-capture-v1` or `zwlr-screencopy-v1`; no `grim`/`slurp` and no temporary screenshot files.
+- **Fullscreen editor** with Crop, Select/move/resize/rotate, Text, Shapes, Freehand, Blur, and Pixelate.
+- **OCR text selection** with automatic full-image recognition, optional regional OCR, character-accurate selection, double-click word, triple-click line, `Ctrl+A`, and `Ctrl+C`.
+- **Clipboard and export** with PNG clipboard copy, `<XDG Pictures>/Screenshoots` default output, configurable chronological filenames, and collision-safe naming.
+- **TOML configuration** for capture, desktop, editor shortcuts, OCR languages, UI theme, and file naming; strict validation rejects malformed values.
+
+## Supported environment
+
+- Linux Wayland compositor with wlroots-compatible capture support (for example Hyprland or Sway).
+- Rust stable 1.95+ for building from source.
+- Optional runtime tools: `wl-copy` from `wl-clipboard` and `tesseract` with language data.
+- No X11/XDG-portal fallback and no multi-platform support.
+
+## Where to go next
+
+- [Installation overview](/installation/)
+- [First screenshot and OCR workflow](/getting-started/)
+- [OCR text selection guide](/guides/ocr/)
+- [Configuration reference](/configuration/)
+- [Changelog](/releases/changelog/)

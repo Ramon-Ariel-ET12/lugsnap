@@ -1,0 +1,20 @@
+---
+title: Blur and pixelate
+description: Redact image regions with real blur or pixelation.
+---
+
+## What it does
+
+Applies real pixel operations to redact sensitive regions. Privacy effects are destructive to exported pixels (rendered after crop) but remain non-destructive/undoable in the editor document.
+
+## How to use it
+
+- Press `B` for **Blur** or `P` for **Pixelate**, then drag a rectangle over the image.
+- Bottom options adjust **Blur radius** or **Block size** (`+`/`-` steps).
+- Select a privacy region with Select (`V`) to move/resize/rotate it, adjust strength, or delete it.
+- Privacy effects render before regular annotations (text/shapes drawn on top), and are included in `render_for_ocr()` so OCR sees redacted pixels.
+- Rotated privacy effects mask the blur/pixelate to the rotated rectangle.
+
+## Limitations
+
+- Blur/pixelate are applied to screenshot pixels, not as a live reversible overlay; undo restores the prior image state.

@@ -1,0 +1,74 @@
+---
+title: CLI reference
+description: Commands, flags, JSON output, and exit codes for the lugsnap CLI.
+---
+
+## Global options
+
+```text
+lugsnap [--json] [-v|--verbose] [-q|--quiet] <COMMAND>
+```
+
+`--json` applies to successful output and application errors (stderr JSON `{"error":{"kind","message"}}`). Clap usage errors remain plain text.
+
+## Commands
+
+### `capture` (alias `c`)
+
+```text
+lugsnap capture [-m|--monitor <OUTPUT>] [-o|--output <FILE>] [-c|--copy]
+                [--no-edit] [--fullscreen|--windowed] [--initial-tool <TOOL>]
+```
+
+- Defaults to capture all outputs and open the fullscreen editor.
+- `--no-edit` saves raw capture to `[paths] output_dir`/resolved default (`-o` overrides) or copies with `-c`; conflicts with editor-only options.
+- In edit mode no file is written before editing; `-o` is used when saving and blank path resolves to default config directory. `-c/--copy` in edit mode copies the raw capture to the clipboard before launching the editor (it does not copy the edited result).
+
+### `open <IMAGE>`
+
+```text
+lugsnap open <IMAGE|-> [-o|--output <FILE>] [--fullscreen|--windowed] [--initial-tool <TOOL>]
+```
+
+Opens PNG or PPM from file or stdin (`-`), validates decode, then launches editor.
+
+### `ocr <IMAGE>`
+
+```text
+lugsnap ocr <IMAGE> [-l|--language <LANG>] [-c|--copy]
+```
+
+Runs Tesseract OCR on a file. `-l` overrides config and skips config loading; multiple packs use `+` (for example `eng+spa`). `--copy` copies recognized text via `wl-copy`.
+
+### `info` (alias `i`)
+
+Reports session, capture protocols/outputs, tool availability (`wl-copy`, `tesseract`), no `grim`/`slurp`, default capture mode, and config path/existence/error. It does not print resolved config values; use `config show` for effective values.
+
+### `config show`
+
+Prints config path, effective values, resolved default output directory (marking default), and effective shortcut bindings in human output. `--json` emits the command, path, existence flag, and raw parsed config (for example `output_dir: null` when unset) without resolving the default directory.
+
+### `completion <SHELL>`
+
+Prints shell completion script (bash/zsh/fish/elvish/powershell, per clap_complete).
+
+## Exit codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success |
+| `1` | Application/runtime error |
+| `2` | Command-line usage error |
+| `3` | Unsupported Wayland session, missing native capture protocol, or missing external dependency (`tesseract`, `wl-copy`) |
+
+## Examples
+
+```bash
+lugsnap capture --windowed --initial-tool select
+lugsnap capture --no-edit -o /tmp/shot.png
+lugsnap open screenshot.png --windowed
+lugsnap open - < screenshot.png
+lugsnap --json ocr screenshot.png -l eng+spa
+lugsnap config show --json
+lugsnap completion bash > ~/.local/share/bash-completion/completions/lugsnap
+```

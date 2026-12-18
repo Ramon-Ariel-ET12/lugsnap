@@ -1,0 +1,49 @@
+---
+title: Implemented features
+description: Summary of implemented lugsnap capabilities.
+---
+
+Only implemented functionality is listed here.
+
+## Screenshot capture
+
+- Native Wayland capture via `ext-image-copy-capture-v1` (preferred) and `zwlr-screencopy-v1` fallback; no `grim`/`slurp`.
+- All-output logical-layout composition including mixed/fractional scale, rotation, negative coordinates, and gap filling; single-output capture by `--monitor`/config.
+- Cursor painting (`include_cursor`), capture timeout, capture finishes before editor launch, PNG over stdin (no temp files).
+- `capture --no-edit` save/copy without opening the editor.
+
+## Fullscreen editor
+
+- Fullscreen editor with top toolbar, clipped canvas, contextual bottom options, and status strip.
+- Select/move/resize/rotate with live pixel previews, handles, rotation handle, one undo step per gesture, Escape restore.
+- Immediate non-destructive crop with dim mask, handles, presets (Free/16:9/4:3/1:1), reset, and Crop-session Escape cancellation.
+- Inline multiline text with color/font size/bold/italic/alignment and in-place editing.
+- Shapes: Rectangle, Ellipse, Arrow, Line, Freehand; real filled rectangles/ellipses; bottom Fill checkbox/Fill color; stroke/opacity/width/height.
+- Real pixel Blur and Pixelate privacy effects with strength controls and rotated-region masking.
+- Undo/redo up to 64 steps; dirty-state unsaved dialog; right-click context menu; popovers; tooltips.
+
+## OCR text selection
+
+- Automatic full-image recognition on OCR activation; optional regional OCR secondary action; asynchronous processing indicator.
+- Tesseract hOCR character boxes (real proportional glyph geometry), block/line/word/character hierarchy, Unicode/entity parsing.
+- Read-only text-editor selection: caret, drag ranges in reading order, multi-line/paragraph selection, double-click word, triple-click line, `Ctrl+A`, `Ctrl+C`, bottom Select region/Select all/Copy/Copy All/Close.
+- Language validation with missing/available/install-hint diagnostics; Retry/Dismiss; cache by source revision + region; stale async result rejection; crop/privacy invalidation; zoom/pan alignment.
+- Unfilled rectangular outlines for scanned text (no fill/handles), plus native-looking selection highlight and caret; no editing, moving, resizing, or annotation creation while OCR is active.
+
+## Clipboard and export
+
+- PNG clipboard copy and OCR text copy via `wl-copy` (single clipboard abstraction).
+- PNG export to `<XDG Pictures>/Screenshoots` with localized XDG resolution, configurable chronological naming/collision suffixes, or explicit `-o` paths.
+
+## CLI and configuration
+
+- Commands: `capture` (alias `c`), `open`, `ocr`, `info` (alias `i`), `config show`, `completion`; JSON output, structured errors, exit codes 0/1/2/3.
+- Strict TOML v1 config with 20 configurable shortcuts, capture/desktop/paths/files/editor/ocr/ui sections, validated example config; `config show` reports resolved defaults.
+- `scripts/print.sh` Print binding helper.
+
+## Known limitations
+
+- Linux Wayland/wlroots-compatible compositors only; no X11/portal fallback.
+- No packaged release/AUR/binaries yet; no license selected.
+- Multi-monitor capture requires appropriate compositor support and manual verification of your output layout.
+- No inline OCR language picker; edit config to change languages.

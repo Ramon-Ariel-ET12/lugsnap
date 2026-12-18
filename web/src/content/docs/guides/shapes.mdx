@@ -1,0 +1,23 @@
+---
+title: Shapes
+description: Draw rectangles, ellipses, arrows, lines, and freehand annotations.
+---
+
+## What it does
+
+Draws vector annotations on top of the screenshot. The Shapes menu contains only shape types: **Rectangle**, **Ellipse**, **Arrow**, **Line**, and **Freehand**. All styling lives in the bottom contextual bar.
+
+## How to use it
+
+- Open the Shapes menu in the toolbar and choose a shape (or use shortcuts: Rectangle `R`, Ellipse `C`, Arrow `A`, Line `L`, Freehand `D`).
+- Drag on the canvas to draw. Selection/outline preview updates live; release commits one undo step.
+- When a compatible shape is already selected, clicking it selects it for move/resize/rotate while keeping the active shape tool; clicking empty canvas starts a new shape.
+- Bottom options: **Border color**, explicit **Fill** checkbox, **Fill color** (shown only when Fill is enabled), **Stroke**, **Opacity**, and **Width/Height** when a shape is selected.
+- Arrow, Line, and Freehand never show Fill controls. Choosing a shape never resets the default fill style.
+- Filled rectangles and ellipses render real interiors (opacity applies).
+- Selected shapes expose the same resize and rotation handles as Select.
+
+## Limitations
+
+- No polygon, star, or custom shape tool.
+- Style defaults persist for newly drawn shapes; selected-shape style changes update that annotation.

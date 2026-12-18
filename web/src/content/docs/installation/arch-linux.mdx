@@ -1,0 +1,28 @@
+---
+title: Arch Linux
+description: Install build and runtime dependencies for lugsnap on Arch Linux.
+---
+
+There is no AUR or binary package for lugsnap yet; build it from source after installing dependencies.
+
+Example package installation (adjust optional OCR languages as needed):
+
+```bash
+sudo pacman -S --needed \
+  base-devel pkg-config wayland libxkbcommon fontconfig ttf-dejavu \
+  wl-clipboard tesseract tesseract-data-eng
+```
+
+Optional language data examples: `tesseract-data-spa`, `tesseract-data-deu`, and other `tesseract-data-*` packages. Verify installed languages with:
+
+```bash
+tesseract --list-langs
+```
+
+Install Rust stable (for example through `rustup`) and follow [Build from source](/installation/building-from-source/).
+
+For Hyprland, bind the Print helper in your config and ensure the fullscreen allowlist includes `io.github.ramon-ariel-et12.lugsnap` if your configuration restricts fullscreen windows. Example bind:
+
+```ini
+bind = , Print, exec, /absolute/path/to/lugsnap/scripts/print.sh
+```

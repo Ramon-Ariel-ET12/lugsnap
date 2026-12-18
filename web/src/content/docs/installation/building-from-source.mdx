@@ -1,0 +1,39 @@
+---
+title: Build from source
+description: Clone, build, and verify lugsnap binaries.
+---
+
+## Clone and build
+
+```bash
+git clone https://github.com/Ramon-Ariel-ET12/lugsnap.git
+cd lugsnap
+cargo build --release --workspace --locked
+```
+
+This produces:
+
+- `target/release/lugsnap` — CLI and application workflow
+- `target/release/lugsnap-desktop` — Slint editor launched by the CLI with image bytes on stdin
+
+The CLI locates `lugsnap-desktop` beside the `lugsnap` binary or on `PATH`. For a development build, set `LUGSNAP_BIN=/path/to/lugsnap` when using `scripts/print.sh` or bind the absolute script path after building.
+
+## Verify the installation
+
+```bash
+./target/release/lugsnap info --json
+./target/release/lugsnap --help
+./target/release/lugsnap config show
+```
+
+`info` reports the Wayland session, available outputs/capture protocol, clipboard/OCR tool discovery, default capture mode, and config path/existence. `config show` reports effective values, resolved output directory, and shortcuts. No `grim` or `slurp` should be reported.
+
+## Print helper
+
+`scripts/print.sh` runs `lugsnap capture` and forwards arguments such as `--windowed`:
+
+```bash
+./scripts/print.sh
+```
+
+It resolves `$LUGSNAP_BIN`, `target/release/lugsnap`, `target/debug/lugsnap`, then `lugsnap` on `PATH`.
