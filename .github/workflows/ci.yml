@@ -55,7 +55,7 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 
       - name: Validate example config
-        run: cargo test -p lugsnap-config example_config_is_valid --locked
+        run: cargo test -p lugsnap-io example_config_is_valid --locked
 
       - name: Run tests
         run: cargo test --workspace --all-targets --locked
