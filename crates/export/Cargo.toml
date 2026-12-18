@@ -1,0 +1,12 @@
+[package]
+name = "lugsnap-export"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "File export adapter for captured lugsnap screenshots"
+
+[dependencies]
+lugsnap-application.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

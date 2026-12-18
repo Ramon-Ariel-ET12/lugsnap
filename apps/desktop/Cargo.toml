@@ -1,0 +1,20 @@
+[package]
+name = "lugsnap-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Slint desktop viewer shell for lugsnap"
+
+[[bin]]
+name = "lugsnap-desktop"
+path = "src/main.rs"
+
+[dependencies]
+slint.workspace = true
+thiserror.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

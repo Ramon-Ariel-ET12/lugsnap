@@ -1,0 +1,288 @@
+// lugsnap desktop viewer shell.
+//
+// This milestone provides a real image-loading viewer and the visual/theme
+// foundation for future editor features. It deliberately does not expose
+// annotation, OCR overlay, or export controls that are not implemented yet.
+
+export global Theme {
+    out property <color> background: #0f1216;
+    out property <color> surface: #171c22;
+    out property <color> surface-raised: #202730;
+    out property <color> border: #2d3642;
+    out property <color> text: #e9eef5;
+    out property <color> text-muted: #96a3b5;
+    out property <color> accent: #65b3ff;
+    out property <length> spacing-small: 6px;
+    out property <length> spacing: 12px;
+    out property <length> spacing-large: 20px;
+    out property <length> radius: 8px;
+}
+
+export component AppWindow inherits Window {
+    in property <image> screenshot;
+    in property <bool> has-image: false;
+    in property <string> image-name: "";
+    in property <string> status-text: "No screenshot loaded";
+    in property <string> window-title: "lugsnap";
+    in property <string> app-version: "";
+
+    title: root.window-title;
+    width: 1100px;
+    height: 720px;
+    background: Theme.background;
+    default-font-size: 14px;
+
+    VerticalLayout {
+        padding: 0;
+
+        // Header
+        Rectangle {
+            height: 58px;
+            background: Theme.surface;
+
+            HorizontalLayout {
+                padding-left: Theme.spacing-large;
+                padding-right: Theme.spacing-large;
+                padding-top: 0;
+                padding-bottom: 0;
+                spacing: Theme.spacing;
+
+                Text {
+                    text: "lugsnap";
+                    color: Theme.text;
+                    font-size: 20px;
+                    font-weight: 700;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: "screenshot viewer";
+                    color: Theme.text-muted;
+                    font-size: 13px;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+
+                Rectangle {
+                    width: 1px;
+                    height: 24px;
+                    background: Theme.border;
+                }
+
+                Text {
+                    text: root.status-text;
+                    color: Theme.accent;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        // Divider
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+
+        // Main working area
+        HorizontalLayout {
+            vertical-stretch: 1;
+            padding: 0;
+            spacing: 0;
+
+            // Image canvas
+            Rectangle {
+                horizontal-stretch: 1;
+                background: Theme.background;
+                clip: true;
+
+                if root.has-image: Image {
+                    width: 100%;
+                    height: 100%;
+                    source: root.screenshot;
+                    image-fit: contain;
+                }
+
+                if !root.has-image: VerticalLayout {
+                    width: 100%;
+                    height: 100%;
+                    alignment: center;
+                    spacing: Theme.spacing;
+
+                    Rectangle {
+                        width: 72px;
+                        height: 72px;
+                        border-radius: 16px;
+                        background: Theme.surface-raised;
+                        border-width: 1px;
+                        border-color: Theme.border;
+
+                        Text {
+                            text: "◇";
+                            color: Theme.accent;
+                            font-size: 30px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    Text {
+                        text: "No screenshot loaded";
+                        color: Theme.text;
+                        font-size: 18px;
+                        font-weight: 600;
+                        horizontal-alignment: center;
+                    }
+
+                    Text {
+                        text: "Pass an image path to lugsnap-desktop to open it.";
+                        color: Theme.text-muted;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // Side panel
+            Rectangle {
+                width: 280px;
+                background: Theme.surface;
+
+                HorizontalLayout {
+                    spacing: 0;
+
+                    Rectangle {
+                        width: 1px;
+                        height: 100%;
+                        background: Theme.border;
+                    }
+
+                    VerticalLayout {
+                        padding: Theme.spacing-large;
+                        spacing: Theme.spacing;
+
+                        Text {
+                            text: "Viewer";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 600;
+                        }
+
+                        Rectangle {
+                            height: 48px;
+                            background: Theme.surface-raised;
+                            border-radius: Theme.radius;
+                            border-width: 1px;
+                            border-color: Theme.border;
+
+                            VerticalLayout {
+                                padding-left: Theme.spacing;
+                                padding-right: Theme.spacing;
+                                alignment: center;
+                                spacing: 2px;
+
+                                Text {
+                                    text: "IMAGE";
+                                    color: Theme.text-muted;
+                                    font-size: 10px;
+                                    font-weight: 700;
+                                }
+
+                                Text {
+                                    text: root.image-name == "" ? "None" : root.image-name;
+                                    color: Theme.text;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+
+                        Text {
+                            text: "Editor shell";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Annotation, OCR selection, and export controls are not implemented in this milestone. This window is the foundation for them.";
+                            color: Theme.text-muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+
+                        Rectangle {
+                            height: 1px;
+                            background: Theme.border;
+                        }
+
+                        Text {
+                            text: "Planned tools";
+                            color: Theme.text;
+                            font-size: 13px;
+                            font-weight: 600;
+                        }
+
+                        Text {
+                            text: "Annotations · Undo / redo · OCR overlay · Text selection";
+                            color: Theme.text-muted;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            background: transparent;
+                        }
+                    }
+                }
+            }
+        }
+
+        // Divider
+        Rectangle {
+            height: 1px;
+            background: Theme.border;
+        }
+
+        // Footer
+        Rectangle {
+            height: 32px;
+            background: Theme.surface;
+
+            HorizontalLayout {
+                padding-left: Theme.spacing-large;
+                padding-right: Theme.spacing-large;
+                spacing: Theme.spacing;
+
+                Text {
+                    text: "lugsnap desktop";
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+
+                Rectangle {
+                    horizontal-stretch: 1;
+                    background: transparent;
+                }
+
+                Text {
+                    text: root.app-version == "" ? "" : "v" + root.app-version;
+                    color: Theme.text-muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}

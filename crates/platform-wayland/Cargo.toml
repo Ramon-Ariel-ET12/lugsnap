@@ -1,0 +1,12 @@
+[package]
+name = "lugsnap-platform-wayland"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Wayland session detection and program lookup for lugsnap"
+
+[dependencies]
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -1,0 +1,11 @@
+[package]
+name = "lugsnap-clipboard"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "wl-copy clipboard adapter for lugsnap"
+
+[dependencies]
+lugsnap-application.workspace = true
+lugsnap-platform-wayland.workspace = true
+lugsnap-process.workspace = true

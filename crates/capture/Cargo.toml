@@ -1,0 +1,12 @@
+[package]
+name = "lugsnap-capture"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Wayland screenshot capture adapter using slurp and grim"
+
+[dependencies]
+lugsnap-application.workspace = true
+lugsnap-domain.workspace = true
+lugsnap-platform-wayland.workspace = true
+lugsnap-process.workspace = true

@@ -1,0 +1,13 @@
+[package]
+name = "lugsnap-application"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Application use cases and port contracts for lugsnap"
+
+[dependencies]
+lugsnap-domain.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
