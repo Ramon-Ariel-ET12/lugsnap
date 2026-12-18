@@ -191,4 +191,5 @@ jobs:
 
       - name: Note dry-run result
         if: ${{ inputs.dry_run }}
-        run: echo "Dry run complete: no tag, no GitHub Release, and no published binaries were created."
+        run: |
+          echo "Dry run complete: no tag, no GitHub Release, and no published binaries were created."

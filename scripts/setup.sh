@@ -87,6 +87,7 @@ require_command() {
 
 require_command makepkg
 require_command pacman
+require_command fakeroot
 require_command tar
 require_command gzip
 if [[ "$mode" == "git" ]]; then
@@ -101,10 +102,10 @@ if ((${#missing[@]})); then
   echo "error: missing required installation tools: ${missing[*]}" >&2
   if [[ "$mode" == "git" ]]; then
     echo "Install the prerequisites first (as root):" >&2
-    echo "  sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon fontconfig fontconfig" >&2
+    echo "  sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon fontconfig" >&2
   else
     echo "Install the prerequisites first (as root):" >&2
-    echo "  sudo pacman -S --needed pacman tar gzip" >&2
+    echo "  sudo pacman -S --needed base-devel pacman tar gzip" >&2
   fi
   echo "Then re-run: $0 $([[ "$mode" == "bin" ]] && echo "--bin" || echo "--git")" >&2
   exit 1

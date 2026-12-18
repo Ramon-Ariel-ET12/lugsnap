@@ -4,7 +4,8 @@ pkgbase = lugsnap-bin
 	pkgrel = 1
 	url = https://github.com/Ramon-Ariel-ET12/lugsnap
 	arch = x86_64
-	license = custom
+	license = LicenseRef-Unlicensed
+	depends = bash
 	depends = fontconfig
 	depends = freetype2
 	depends = expat
@@ -24,6 +25,6 @@ pkgbase = lugsnap-bin
 	conflicts = lugsnap-git
 	backup = etc/xdg/lugsnap/config.toml
 	source = https://github.com/Ramon-Ariel-ET12/lugsnap/releases/download/v0.0.1/lugsnap-0.0.1-x86_64-unknown-linux-gnu.tar.gz
-	sha256sums = 79ed20270ace51ab22c2f1624ae9a63d650645748393f2b8406d08db7d287f91
+	sha256sums = 4c2213232e4872c72dcb602aceeb4158c3a94558d6512a9bfc42b0e8a52789fe
 
 pkgname = lugsnap-bin

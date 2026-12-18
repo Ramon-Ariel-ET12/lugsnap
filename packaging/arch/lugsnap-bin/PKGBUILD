@@ -9,8 +9,8 @@ pkgrel=1
 pkgdesc="Native Wayland screenshot capture and fullscreen image editor with OCR (prebuilt)"
 arch=('x86_64')
 url="https://github.com/Ramon-Ariel-ET12/lugsnap"
-license=('custom')
-depends=('fontconfig' 'freetype2' 'expat' 'libpng' 'brotli' 'bzip2' 'zlib' 'gcc-libs' 'wayland' 'libxkbcommon' 'ttf-dejavu')
+license=('LicenseRef-Unlicensed')
+depends=('bash' 'fontconfig' 'freetype2' 'expat' 'libpng' 'brotli' 'bzip2' 'zlib' 'gcc-libs' 'wayland' 'libxkbcommon' 'ttf-dejavu')
 optdepends=(
   'wl-clipboard: copy images and OCR text to the clipboard'
   'tesseract: OCR text recognition engine'
@@ -20,7 +20,7 @@ provides=('lugsnap')
 conflicts=('lugsnap' 'lugsnap-git')
 backup=('etc/xdg/lugsnap/config.toml')
 source=("https://github.com/Ramon-Ariel-ET12/lugsnap/releases/download/v${pkgver}/lugsnap-${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
-sha256sums=('79ed20270ace51ab22c2f1624ae9a63d650645748393f2b8406d08db7d287f91')
+sha256sums=('4c2213232e4872c72dcb602aceeb4158c3a94558d6512a9bfc42b0e8a52789fe')
 
 prepare() {
   cd "$srcdir/lugsnap-${pkgver}-x86_64-unknown-linux-gnu"

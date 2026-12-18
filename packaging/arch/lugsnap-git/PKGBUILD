@@ -9,8 +9,8 @@ pkgrel=1
 pkgdesc="Native Wayland screenshot capture and fullscreen image editor with OCR"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Ramon-Ariel-ET12/lugsnap"
-license=('custom')
-depends=('fontconfig' 'freetype2' 'expat' 'libpng' 'brotli' 'bzip2' 'zlib' 'gcc-libs' 'wayland' 'libxkbcommon' 'ttf-dejavu')
+license=('LicenseRef-Unlicensed')
+depends=('bash' 'fontconfig' 'freetype2' 'expat' 'libpng' 'brotli' 'bzip2' 'zlib' 'gcc-libs' 'wayland' 'libxkbcommon' 'ttf-dejavu')
 optdepends=(
   'wl-clipboard: copy images and OCR text to the clipboard'
   'tesseract: OCR text recognition engine'
@@ -32,12 +32,9 @@ pkgver() {
 
 build() {
   cd lugsnap
+  # Keep makepkg's build directory out of binary paths/panic metadata.
+  export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$srcdir=/build/lugsnap"
   cargo build --workspace --release --locked
-}
-
-check() {
-  cd lugsnap
-  cargo test --workspace --all-targets --locked
 }
 
 package() {

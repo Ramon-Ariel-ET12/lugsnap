@@ -4,7 +4,7 @@ All notable user-visible changes to lugsnap are documented here. The format foll
 
 ## [0.0.1]
 
-Prepared initial release; not published yet — publication is blocked until a license is selected.
+Initial release with the following user-visible changes.
 
 ### Added
 
