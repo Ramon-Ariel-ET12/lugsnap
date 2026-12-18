@@ -86,8 +86,8 @@ jobs:
 
       - name: Validate scripts
         run: |
-          bash -n scripts/print.sh scripts/package-release.sh
-          shellcheck scripts/print.sh scripts/package-release.sh
+          bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh
+          shellcheck scripts/print.sh scripts/setup.sh scripts/package-release.sh
 
       - name: Check formatting
         run: cargo fmt --all -- --check

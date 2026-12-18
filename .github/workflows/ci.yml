@@ -40,10 +40,10 @@ jobs:
             fonts-dejavu-core \
             shellcheck
 
-      - name: Validate print script
+      - name: Validate helper scripts
         run: |
-          bash -n scripts/print.sh
-          shellcheck scripts/print.sh
+          bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh
+          shellcheck scripts/print.sh scripts/setup.sh scripts/package-release.sh
 
       - name: Check formatting
         run: cargo fmt --all -- --check
