@@ -1,20 +1,20 @@
 ---
 title: Installation
-description: Install lugsnap from source on Linux Wayland.
+description: Install lugsnap from Arch packages or source on Linux Wayland.
 ---
 
-lugsnap is currently installed by building from source. There are no packaged binaries, AUR packages, or tagged releases yet.
+lugsnap can be installed on Arch Linux with the repository packages (`lugsnap-git` is the default; `lugsnap-bin` is the prebuilt alternative) or built from source on any supported Wayland distribution. There are no tagged GitHub Releases yet: publishing the prepared `v0.0.1` release is blocked until a license is selected.
 
 ## Requirements
 
 - Linux Wayland session with a wlroots-compatible compositor supporting `ext-image-copy-capture-v1` (preferred) or `zwlr-screencopy-v1` v3+.
-- Rust stable toolchain 1.95+ with Cargo.
-- Build dependencies: `pkg-config`, Wayland development headers, `libxkbcommon` development headers, Fontconfig development headers, and a sans-serif system font.
+- For building from source: Rust stable toolchain 1.95+ with Cargo, plus `pkg-config`/`pkgconf`, Wayland development headers, `libxkbcommon` development headers, Fontconfig development headers, and a sans-serif system font.
 - Optional runtime tools: `wl-copy` (`wl-clipboard`) for clipboard; `tesseract` plus language packs for OCR.
 
 ## Steps
 
 1. [Install runtime dependencies for your distribution](/installation/runtime-dependencies/).
-2. On Arch Linux, see the tested package list in [Arch Linux](/installation/arch-linux/).
-3. [Build from source](/installation/building-from-source/).
-4. Bind `scripts/print.sh` to a key if desired; see [First screenshot](/getting-started/first-screenshot/).
+2. On Arch Linux, use the [Arch Linux packages and helper](/installation/arch-linux/): `./scripts/setup.sh` installs `lugsnap-git` by default.
+3. On other distributions, [build from source](/installation/building-from-source/).
+4. Bind `scripts/print.sh` (or the installed `/usr/share/lugsnap/scripts/print.sh` from Arch packages) to a key if desired; see [First screenshot](/getting-started/first-screenshot/).
+5. Configuration reads built-in defaults, then `/etc/xdg/lugsnap/config.toml` (or the first `$XDG_CONFIG_DIRS` entry), then your user file; see [Configuration reference](/configuration/).

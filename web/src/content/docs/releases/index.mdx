@@ -1,14 +1,26 @@
 ---
 title: Releases
-description: Release information and canonical changelog location.
+description: Release information, license status, and canonical changelog location.
 ---
 
-lugsnap is currently at workspace version `0.1.0`. No tagged releases or GitHub Releases have been published yet; the initial public repository and pending changes are tracked on `main`.
+lugsnap's workspace version is `0.0.1`. The initial `v0.0.1` release infrastructure is prepared, but **no tag or GitHub Release has been published yet**: publishing binaries and source packages requires the project owner to select a license first (`LICENSE` and the `Cargo.toml` license field are still absent).
+
+## Release policy
+
+Releases are explicitly manual only. `.github/workflows/release.yml` can only be started with `workflow_dispatch`, requires an explicit version matching `Cargo.toml` and `CHANGELOG.md`, defaults to a non-publishing dry run, and refuses to create a tag or GitHub Release without a selected license. Commits, merges, CI runs, and version metadata changes never trigger a release automatically.
+
+When a license is selected and a manual release is authorized:
+
+1. Add root `LICENSE` and the workspace `license` field in `Cargo.toml`.
+2. Regenerate the release archive and update `packaging/arch/lugsnap-bin/PKGBUILD`'s real SHA-256 checksum.
+3. Run the manual workflow with the explicit version and `dry_run = false`.
+
+The release asset is `lugsnap-<version>-x86_64-unknown-linux-gnu.tar.gz` with a sibling `SHA256SUMS` file; `packaging/arch/lugsnap-bin` consumes that exact x86_64 asset.
 
 ## Changelog
 
 The canonical user-visible changelog is [`CHANGELOG.md`](https://github.com/Ramon-Ariel-ET12/lugsnap/blob/main/CHANGELOG.md) at the repository root. This site's [Changelog](/releases/changelog/) page is generated from that file at build time so there is one source of truth.
 
-## Release notes policy
+## License status
 
-When releases are published, notes are grouped under Added, Changed, Fixed, Removed, and Security as applicable, with breaking changes and upgrade instructions called out explicitly. No historical release dates or versions are invented here.
+No license has been selected for lugsnap yet: there is no `LICENSE` file and no `license` field in `Cargo.toml`. Do not redistribute binaries or packages until the project owner chooses a license. Dependencies retain their own licenses.

@@ -1,28 +1,94 @@
 ---
 title: Arch Linux
-description: Install build and runtime dependencies for lugsnap on Arch Linux.
+description: Install, build, update, and configure lugsnap on Arch Linux.
 ---
 
-There is no AUR or binary package for lugsnap yet; build it from source after installing dependencies.
+lugsnap provides two Arch packages from the repository under [`packaging/arch`](https://github.com/Ramon-Ariel-ET12/lugsnap/tree/main/packaging/arch). They are not published to the AUR; build/install them from a checkout with the repository helper.
 
-Example package installation (adjust optional OCR languages as needed):
+| Package | Source | When to use |
+|---|---|---|
+| **`lugsnap-git`** | Latest upstream `main` branch, built from source | **Default/recommended**: always tracks upstream development |
+| `lugsnap-bin` | Verified prebuilt archive from the official GitHub Release matching `pkgver` | No Rust toolchain needed; x86_64 only |
+
+Both packages provide the same executables and resources and conflict with each other, so install only one. Neither package creates or overwrites `~/.config/lugsnap/config.toml`; both install system defaults at `/etc/xdg/lugsnap/config.toml` as a pacman backup file.
+
+## Install with the helper
+
+From a lugsnap checkout:
 
 ```bash
-sudo pacman -S --needed \
-  base-devel pkg-config wayland libxkbcommon fontconfig ttf-dejavu \
-  wl-clipboard tesseract tesseract-data-eng
+./scripts/setup.sh          # lugsnap-git (default)
+./scripts/setup.sh --git    # explicitly lugsnap-git
+./scripts/setup.sh --bin    # explicitly lugsnap-bin
+./scripts/setup.sh --help
 ```
 
-Optional language data examples: `tesseract-data-spa`, `tesseract-data-deu`, and other `tesseract-data-*` packages. Verify installed languages with:
+The helper validates Arch Linux and the required tools, refuses to run `makepkg` as root, and invokes the PKGBUILD with the standard `makepkg -si` workflow. For `lugsnap-git`, install the build prerequisites first:
 
 ```bash
+sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon fontconfig
+```
+
+`lugsnap-git` fetches the latest `main` branch and builds with `cargo build --workspace --release --locked`. Its package version uses the `RELEASE.rREVISION` format (for example `0.0.1.r123`) from the workspace version and upstream commit count.
+
+`lugsnap-bin` downloads the exact versioned asset `lugsnap-<pkgver>-x86_64-unknown-linux-gnu.tar.gz` from the official GitHub Release and verifies its SHA-256 checksum from the PKGBUILD; it never falls back to another version or builds from source. No official release is available yet because the project has not selected a license, so `lugsnap-bin` currently requires that release blocker to be resolved first.
+
+## Build or inspect packages manually
+
+`lugsnap-git`:
+
+```bash
+cd packaging/arch/lugsnap-git
+makepkg --printsrcinfo > .SRCINFO
+makepkg --verifysource
+makepkg -s --cleanbuild --noconfirm
+namcap PKGBUILD
+namcap lugsnap-git-*.pkg.tar.zst
+```
+
+`lugsnap-bin` (after the matching v`pkgver` release archive exists; place the verified archive in `SRCDEST` for an offline package test if needed):
+
+```bash
+cd packaging/arch/lugsnap-bin
+makepkg --printsrcinfo > .SRCINFO
+makepkg --verifysource
+makepkg --cleanbuild --noconfirm
+namcap PKGBUILD
+namcap lugsnap-bin-*.pkg.tar.zst
+```
+
+## Runtime dependencies
+
+Both packages depend on the required Wayland/editor runtime libraries and font: `fontconfig`, `freetype2`, `expat`, `libpng`, `brotli`, `bzip2`, `zlib`, `gcc-libs`, `wayland`, `libxkbcommon`, and `ttf-dejavu`.
+
+Clipboard and OCR helpers are optional dependencies:
+
+- `wl-clipboard` provides `wl-copy` for clipboard image/text operations.
+- `tesseract` plus `tesseract-data-*` language packs (for example `tesseract-data-eng`, `tesseract-data-spa`) enable OCR and language validation.
+
+```bash
+sudo pacman -S --needed wl-clipboard tesseract tesseract-data-eng
 tesseract --list-langs
 ```
 
-Install Rust stable (for example through `rustup`) and follow [Build from source](/installation/building-from-source/).
+## Updating
 
-For Hyprland, bind the Print helper in your config and ensure the fullscreen allowlist includes `io.github.ramon-ariel-et12.lugsnap` if your configuration restricts fullscreen windows. Example bind:
+- `lugsnap-git`: rebuild/reinstall from the checkout (`./scripts/setup.sh --git`) to pick up new upstream commits.
+- `lugsnap-bin`: update `pkgver`/`sha256sums` only together with an explicitly authorized upstream release, then rebuild/reinstall with `./scripts/setup.sh --bin`.
+- System config edits are preserved on upgrade; review `/etc/xdg/lugsnap/config.toml.pacnew` when pacman creates one.
+
+## Configuration and Hyprland
+
+System defaults live at `/etc/xdg/lugsnap/config.toml`; user overrides live at `$XDG_CONFIG_HOME/lugsnap/config.toml` (fallback `~/.config/lugsnap/config.toml`). User fields override system fields and missing user fields inherit system values. See the [Configuration reference](/configuration/).
+
+For Hyprland, bind the installed Print helper and ensure the fullscreen allowlist includes `io.github.ramon-ariel-et12.lugsnap` if your configuration restricts fullscreen windows:
 
 ```ini
-bind = , Print, exec, /absolute/path/to/lugsnap/scripts/print.sh
+bind = , Print, exec, /usr/share/lugsnap/scripts/print.sh
 ```
+
+The upstream `scripts/print.sh` helper is installed at `/usr/share/lugsnap/scripts/print.sh`. `wl-copy` and Tesseract remain optional tools; lugsnap reports clear diagnostics if they are missing.
+
+## License blocker
+
+No license has been selected for lugsnap yet (no root `LICENSE` file and no `license` field in `Cargo.toml`). The Arch packages are prepared for local validation, but do not redistribute or publish them until the project owner selects a license; see the repository `packaging/arch/README.md`.

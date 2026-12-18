@@ -42,11 +42,12 @@ Runs Tesseract OCR on a file. `-l` overrides config and skips config loading; mu
 
 ### `info` (alias `i`)
 
-Reports session, capture protocols/outputs, tool availability (`wl-copy`, `tesseract`), no `grim`/`slurp`, default capture mode, and config path/existence/error. It does not print resolved config values; use `config show` for effective values.
+Reports session, capture protocols/outputs, tool availability (`wl-copy`, `tesseract`), no `grim`/`slurp`, default capture mode, and user/system config paths and existence/error. It does not print resolved config values; use `config show` for effective values. `--version` prints the workspace version (`lugsnap 0.0.1`; `lugsnap-desktop --version` prints `lugsnap-desktop 0.0.1`).
 
 ### `config show`
 
-Prints config path, effective values, resolved default output directory (marking default), and effective shortcut bindings in human output. `--json` emits the command, path, existence flag, and raw parsed config (for example `output_dir: null` when unset) without resolving the default directory.
+Prints the user config path/existence, selected system config path/existence (`/etc/xdg/lugsnap/config.toml` or the first existing `$XDG_CONFIG_DIRS` entry), effective merged values, resolved default output directory (marking default), and effective shortcut bindings in human output. `--json` emits the command, `path`, `exists`, `system_path`, `system_exists`, and raw merged config (for example `output_dir: null` when unset) without resolving the default directory.
+
 
 ### `completion <SHELL>`
 

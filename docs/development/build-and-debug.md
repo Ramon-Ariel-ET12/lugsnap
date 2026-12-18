@@ -3,8 +3,9 @@
 ## Environment
 
 - Linux Wayland session with a wlroots-compatible compositor (Hyprland, Sway, or another compositor implementing `ext-image-copy-capture-v1` or `zwlr-screencopy-v1` v3+).
-- Rust stable toolchain (`rust-toolchain.toml`); workspace requires Rust 1.95 / edition 2024.
-- Linux build dependencies: `pkg-config`, `wayland`/`libwayland-dev`, `libxkbcommon`/`libxkbcommon-dev`, `fontconfig`/`libfontconfig1-dev`, and a sans-serif system font (for example DejaVu Sans).
+- Rust stable toolchain (`rust-toolchain.toml`); workspace requires Rust 1.95 / edition 2024 (workspace version `0.0.1`).
+- Linux build dependencies: `pkg-config`/`pkgconf`, `wayland`/`libwayland-dev`, `libxkbcommon`/`libxkbcommon-dev`, `fontconfig`/`libfontconfig1-dev`, and a sans-serif system font (for example DejaVu Sans).
+- Arch packaging uses `packaging/arch/lugsnap-git/PKGBUILD` and `lugsnap-bin/PKGBUILD`; install with `./scripts/setup.sh` (default `lugsnap-git`). Release publication is manual-only and currently blocked pending a license.
 - Runtime optional tools: `wl-copy` from `wl-clipboard` (image/text clipboard), `tesseract` + language data (`tesseract-data-eng`, optionally `tesseract-data-spa`, etc.).
 - No `grim` or `slurp` dependency.
 
@@ -16,7 +17,7 @@ cargo check --workspace --all-targets --locked
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-targets --locked
 cargo fmt --all -- --check
-bash -n scripts/print.sh
+bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh
 ```
 
 Binaries: `target/release/lugsnap` and `target/release/lugsnap-desktop`. `scripts/print.sh` resolves `$LUGSNAP_BIN`, release/debug build, then `PATH`.
@@ -49,16 +50,26 @@ Use `RUST_LOG=debug` (via tracing-subscriber env filter) for CLI diagnostics. `l
 
 ## Documentation site
 
+The web toolchain uses **Bun** (`web/bun.lock`):
+
 ```bash
 cd web
-npm ci
-npm run dev
-npm run build
-npm run preview
-npm run check-links
+bun install --frozen-lockfile
+bun run dev
+bun run build
+bun run preview
+bun run check
+bun run check-links
+bun run check-repo-links
 ```
 
 Changelog page is generated from root `CHANGELOG.md` by `web/scripts/sync-changelog.mjs` on `predev`/`prebuild`.
+
+## Packages and releases
+
+- Validate Arch package metadata with `makepkg --printsrcinfo` in each `packaging/arch/*` directory; build/test `lugsnap-git` with `makepkg -s --cleanbuild` and inspect with `namcap`.
+- Build the release archive locally after `cargo build --workspace --release --locked` using `scripts/package-release.sh 0.0.1 /tmp/lugsnap-release`; the archive checksum must match `packaging/arch/lugsnap-bin/PKGBUILD`.
+- `.github/workflows/release.yml` is manual-only (`workflow_dispatch`, explicit version, default dry run) and refuses publication without a selected license.
 
 ## Debugging Wayland capture
 

@@ -29,9 +29,10 @@ description: Resolve common capture, fullscreen, clipboard, OCR, and configurati
 
 ## Configuration errors
 
-- Check `$XDG_CONFIG_HOME/lugsnap/config.toml` (or `~/.config/lugsnap/config.toml`) against the [Configuration reference](/configuration/).
-- Unknown fields, wrong `version`, invalid tool/theme/language/shortcut/filename values cause explicit errors naming the field.
-- `lugsnap config show` confirms resolved values, default output directory, and shortcuts.
+- Check both layers against the [Configuration reference](/configuration/): system `/etc/xdg/lugsnap/config.toml` (or the first existing `$XDG_CONFIG_DIRS/lugsnap/config.toml`) and user `$XDG_CONFIG_HOME/lugsnap/config.toml` (fallback `~/.config/lugsnap/config.toml`).
+- Unknown fields, wrong `version`, invalid tool/theme/language/shortcut/filename values cause explicit errors naming the field; a malformed or invalid system file is still reported when a user file exists.
+- If user overrides behave unexpectedly, remove or fix the user file: missing user fields inherit the system file, and deleting the user file falls back to the system file automatically.
+- `lugsnap config show` confirms both paths/existence, effective merged values, default output directory, and shortcuts; `--json` includes `system_path` and `system_exists`.
 - `[paths] output_dir` empty resolves dynamically to `<XDG Pictures>/Screenshoots`; verify with `xdg-user-dir PICTURES` and `lugsnap config show`.
 
 ## Edits or crop are missing

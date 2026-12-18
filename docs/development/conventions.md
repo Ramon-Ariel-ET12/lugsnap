@@ -37,14 +37,16 @@ cargo check --workspace --all-targets --locked
 cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-targets --locked
 cargo build --workspace --locked
-bash -n scripts/print.sh && shellcheck scripts/print.sh
+bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh
+shellcheck scripts/print.sh scripts/setup.sh scripts/package-release.sh
 ```
 
-Run `cargo test -p lugsnap-ocr --test live_tesseract` when system Tesseract with `eng` data is installed. Live Wayland/GUI verification follows [manual-wayland.md](../testing/manual-wayland.md). Documentation site builds with `cd web && npm ci && npm run build`.
+Run `cargo test -p lugsnap-ocr --test live_tesseract` when system Tesseract with `eng` data is installed. Live Wayland/GUI verification follows [manual-wayland.md](../testing/manual-wayland.md). Documentation site builds with Bun: `cd web && bun install --frozen-lockfile && bun run build` (`web/bun.lock` is the source of truth; Bun is the web toolchain). Packaging checks live in [`packaging/arch/README.md`](../../packaging/arch/README.md).
 
 ## Documentation
 
 - Current behavior only; no development diary or before/after narratives.
 - `/web` documents user behavior and configuration; `/docs` documents implementation and maintenance.
 - `CHANGELOG.md` at repository root is the canonical user-visible changelog; the docs site syncs it at build time.
-- Keep keyboard shortcut tables aligned with `crates/domain/src/shortcuts.rs` and configuration references aligned with `crates/config`/`config.example.toml`.
+- Keep keyboard shortcut tables aligned with `crates/domain/src/shortcuts.rs` and configuration references aligned with `crates/config`/`config.example.toml` (including system → user precedence).
+- Releases are manual-only via `.github/workflows/release.yml`; never create a tag or GitHub Release without explicit user authorization, and never publish before a license is selected.

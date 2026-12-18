@@ -13,3 +13,4 @@
 | [0009](0009-editor-ux-popup-architecture.md) | Editor visual system, immediate crop, inline text, and popup state | Accepted (amended by 0010) |
 | [0010](0010-ocr-interaction-files-polish.md) | OCR completion, reliable interactions, XDG file management, and UI polish | Accepted (amended; OCR interaction superseded by 0011) |
 | [0011](0011-ocr-automatic-text-selection.md) | Automatic full-image OCR and read-only text selection | Accepted |
+| [0012](0012-system-configuration-and-packaging.md) | System/user layered configuration, Arch packaging, and manual releases | Accepted |

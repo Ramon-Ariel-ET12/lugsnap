@@ -5,7 +5,8 @@
 - **Unit tests** — domain geometry/OCR/files/shortcuts, config validation, editor document/raster/viewport/rotation/undo, OCR hOCR parser, OCR text layout/selection, region geometry/cache/staleness, payload round-trip, popup state, preview path construction, text editing state, controller bottom context/shortcut priority.
 - **Integration tests** — CLI command behavior with isolated HOME/XDG sandboxes and fake `tesseract`/desktop scripts; export path/name/collision tests; config example validation; editor document rendering tests.
 - **Gated live OCR test** — `crates/ocr/tests/live_tesseract.rs` runs real Tesseract on `fixtures/hello.png` when system `tesseract` with `eng` data is available; verifies text, real per-character boxes (proportional widths, not uniform division), confidence, languages, and missing-language diagnostics. Skips with a notice when unavailable.
-- **Documentation tests** — `web` build (Astro/Starlight), `npm run check-links` for built-site internal links/anchors/base-prefix correctness, and `npm run check-repo-links` for relative Markdown links across README, CHANGELOG, `/docs`, and `/web` content (both run in CI).
+- **Documentation tests** — `web` build (Astro/Starlight with Bun), `bun run check-links` for built-site internal links/anchors/base-prefix correctness, and `bun run check-repo-links` for relative Markdown links across README, CHANGELOG, `/docs`, and `/web` content (both run in CI).
+- **Packaging tests** — `makepkg --printsrcinfo`, `makepkg --verifysource`, package builds, `namcap`, package content/install/removal checks, binary version/startup smoke tests, and `scripts/package-release.sh` archive/checksum validation. Release publication itself stays manual and license-gated.
 
 Run gates:
 
@@ -16,7 +17,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-targets --locked
 cargo test -p lugsnap-ocr --test live_tesseract -- --nocapture
 cargo build --workspace --locked
-cd web && npm ci && npm run check && npm run build && npm run check-links && npm run check-repo-links
+cd web && bun install --frozen-lockfile && bun run check && bun run build && bun run check-links && bun run check-repo-links
 ```
 
 ## What headless tests do not cover

@@ -3,13 +3,17 @@ title: Configuration reference
 description: TOML configuration schema, defaults, environment behavior, filenames, and OCR settings.
 ---
 
-lugsnap reads TOML from:
+lugsnap reads TOML from two layers and merges them field by field:
 
-```text
-$XDG_CONFIG_HOME/lugsnap/config.toml
-```
+1. **Built-in defaults** — used when neither file exists.
+2. **System configuration** — `/etc/xdg/lugsnap/config.toml`, or the first existing `lugsnap/config.toml` under `$XDG_CONFIG_DIRS` (colon-separated absolute directories; `/etc/xdg` is the default when the variable is unset, empty, or has no absolute entries).
+3. **User configuration** — `$XDG_CONFIG_HOME/lugsnap/config.toml`, falling back to `$HOME/.config/lugsnap/config.toml` when `XDG_CONFIG_HOME` is unset or relative.
 
-Fallback when `XDG_CONFIG_HOME` is unset: `$HOME/.config/lugsnap/config.toml`. A missing file uses all defaults. Unknown fields, unsupported `version`, invalid tools/themes/languages, empty OCR languages, malformed/conflicting shortcuts, invalid filename patterns, and invalid extensions are configuration errors. A complete validated example is also available in the repository as `config.example.toml`.
+Precedence is deterministic: **built-in defaults → system file → user file**. Values present in the user file override the corresponding system values; fields omitted from the user file inherit the system value. Deleting the user file automatically falls back to the system file, and deleting both falls back to built-in defaults. Merging happens per field, not by replacing the whole system table with a partial user table.
+
+Both Arch packages install a usable default system configuration at `/etc/xdg/lugsnap/config.toml` as a pacman backup file (`backup=('etc/xdg/lugsnap/config.toml')`). Package upgrades preserve administrator edits and may create `/etc/xdg/lugsnap/config.toml.pacnew`; packages never create or overwrite user configuration. lugsnap never writes to the system file and does not require root privileges.
+
+Each layer is validated strictly. Unknown fields, unsupported `version` (must be `1` when present), invalid tools/themes/languages, empty OCR languages, malformed/conflicting shortcuts, invalid filename patterns, and invalid extensions are configuration errors with explicit diagnostics; a malformed or invalid system file is reported even when a user file exists. A complete validated example is also available in the repository as [`config.example.toml`](https://github.com/Ramon-Ariel-ET12/lugsnap/blob/main/config.example.toml) and is installed as the system file.
 
 ## Complete example (defaults unless noted)
 
@@ -74,7 +78,7 @@ theme = "system"
 
 | Key | Type | Default | Description |
 |---|---|---|---|
-| `version` | integer | required | Must be `1`. |
+| `version` | integer | `1` | Must be `1` when specified. |
 | `[desktop]` | table | — | Window defaults. |
 | `[capture]` | table | — | Capture defaults. |
 | `[paths]` | table | — | Output directory. |
@@ -150,7 +154,8 @@ save = "Ctrl+Shift+S"
 
 ## Environment and CLI precedence
 
-- `XDG_CONFIG_HOME` locates `lugsnap/config.toml`; it does not change the Pictures directory. Pictures resolution supports localized/UTF-8 paths and `$HOME`/`${HOME}` expansion in `user-dirs.dirs` without executing a shell.
+- `XDG_CONFIG_HOME` locates the user `lugsnap/config.toml`; relative values are ignored per the XDG base-directory spec. `XDG_CONFIG_DIRS` locates the system search path; entries are searched in listed order and relative/empty entries are ignored. Neither variable changes the Pictures directory. Pictures resolution supports localized/UTF-8 paths and `$HOME`/`${HOME}` expansion in `user-dirs.dirs` without executing a shell.
 - CLI overrides config: `--windowed`/`--fullscreen` overrides `[desktop] start_fullscreen`; `--initial-tool` overrides `[editor] default_tool`; `-o` overrides saved output destination; `--monitor` overrides capture output selection; `ocr --language` skips config loading so a broken config cannot block explicit language OCR.
-- `lugsnap config show` prints the config path, effective values, resolved default output directory, and effective shortcuts in human output; `--json` emits the raw parsed config (including `output_dir: null` when unset) without resolving the default directory.
-- `$LUGSNAP_BIN` can override the binary used by `scripts/print.sh`.
+- `lugsnap config show` prints the user path/existence, selected system path/existence, effective merged values, resolved default output directory, and effective shortcuts in human output; `--json` emits `path`, `exists`, `system_path`, `system_exists`, and the raw merged config (including `output_dir: null` when unset) without resolving the default directory.
+- `lugsnap info` reports the selected user and system configuration paths and whether each exists.
+- `$LUGSNAP_BIN` can override the binary used by the upstream `scripts/print.sh` helper.

@@ -3,24 +3,29 @@ title: Runtime dependencies
 description: System libraries and optional tools required by lugsnap.
 ---
 
-## Required
+## Required runtime
 
-| Dependency | Purpose |
-|---|---|
-| Linux Wayland session with wlroots-compatible compositor | Native capture via `ext-image-copy-capture-v1` or `zwlr-screencopy-v1` |
-| Wayland client libraries, `libxkbcommon`, Fontconfig | Slint window, input, and text rendering |
-| A sans-serif system font (for example DejaVu Sans) | Editor text annotations and UI |
-| Rust stable 1.95+ / Cargo | Building from source |
-
-## Optional
-
-| Dependency | Purpose | Behavior when missing |
+| Dependency | Arch package(s) | Purpose |
 |---|---|---|
-| `wl-copy` from `wl-clipboard` | Copy images and OCR text to clipboard | Copy operations report a missing-program error |
-| `tesseract` 5.x | OCR text recognition | OCR reports a missing-dependency diagnostic |
-| Tesseract language packs (for example `eng`, `spa`) | Language models for recognition | Missing packs are listed with available languages and install hints |
+| Linux Wayland session with wlroots-compatible compositor | — | Native capture via `ext-image-copy-capture-v1` or `zwlr-screencopy-v1` |
+| Wayland client libraries | `wayland` | Wayland connection and capture protocols |
+| XKB common library | `libxkbcommon` | Keyboard handling in the editor |
+| Fontconfig and its linked libraries | `fontconfig`, `freetype2`, `expat`, `libpng`, `brotli`, `bzip2`, `zlib` | Slint window, font discovery, and rendering |
+| GCC runtime libraries | `gcc-libs` | Runtime support linked by the binaries |
+| A sans-serif system font (for example DejaVu Sans) | `ttf-dejavu` | Editor text annotations and UI |
+| Rust stable 1.95+ / Cargo | `rust` | Only when building from source or installing `lugsnap-git` |
 
-`grim` and `slurp` are not used by lugsnap and are not required.
+The Arch packages declare these runtime dependencies explicitly; `lugsnap-bin` additionally needs no Rust toolchain at runtime.
+
+## Optional runtime tools
+
+| Dependency | Arch package | Purpose | Behavior when missing |
+|---|---|---|---|
+| `wl-copy` | `wl-clipboard` | Copy images and OCR text to the clipboard | Copy operations report a missing-program error |
+| `tesseract` 5.x | `tesseract` | OCR text recognition | OCR reports a missing-dependency diagnostic |
+| Tesseract language packs (for example `eng`, `spa`) | `tesseract-data-eng`, `tesseract-data-spa`, … | Language models for recognition | Missing packs are listed with available languages and install hints |
+
+`grim` and `slurp` are not used by lugsnap and are not required. (`grim` is only needed by unrelated tools such as Quickshell's lock-screen backdrop.)
 
 ## Wayland compositor requirements
 

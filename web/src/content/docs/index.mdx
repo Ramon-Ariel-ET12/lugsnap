@@ -12,7 +12,8 @@ lugsnap is a native Linux/Wayland screenshot tool written in Rust and Slint. Pre
 - **Fullscreen editor** with Crop, Select/move/resize/rotate, Text, Shapes, Freehand, Blur, and Pixelate.
 - **OCR text selection** with automatic full-image recognition, optional regional OCR, character-accurate selection, double-click word, triple-click line, `Ctrl+A`, and `Ctrl+C`.
 - **Clipboard and export** with PNG clipboard copy, `<XDG Pictures>/Screenshoots` default output, configurable chronological filenames, and collision-safe naming.
-- **TOML configuration** for capture, desktop, editor shortcuts, OCR languages, UI theme, and file naming; strict validation rejects malformed values.
+- **Layered TOML configuration** (built-in defaults → system `/etc/xdg/lugsnap/config.toml` / `$XDG_CONFIG_DIRS` → user `$XDG_CONFIG_HOME` or `~/.config`) for capture, desktop, editor shortcuts, OCR languages, UI theme, and file naming; strict validation rejects malformed values.
+- **Arch Linux packaging** in the repository: `lugsnap-git` is the default source-tracking package; `lugsnap-bin` installs the verified prebuilt release archive; `./scripts/setup.sh` installs either.
 
 ## Supported environment
 

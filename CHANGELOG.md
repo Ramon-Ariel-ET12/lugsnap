@@ -1,8 +1,10 @@
 # Changelog
 
-All notable user-visible changes to lugsnap are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The workspace is currently at version `0.1.0`; no tagged releases have been published yet.
+All notable user-visible changes to lugsnap are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The workspace is at version `0.0.1`; the initial release is prepared but no tagged release has been published yet because no license has been selected.
 
-## [Unreleased]
+## [0.0.1]
+
+Prepared initial release; not published yet — publication is blocked until a license is selected.
 
 ### Added
 
@@ -18,7 +20,10 @@ All notable user-visible changes to lugsnap are documented here. The format foll
 - Read-only text-editor selection for OCR text: unfilled rectangular scan outlines, click caret, drag ranges, multi-line/multi-paragraph selection, double-click word, triple-click line, Select all (`Ctrl+A`), Copy (`Ctrl+C`), Copy All.
 - OCR cache keyed by source revision and region, with stale async result protection; zoom/pan/ordinary annotations do not invalidate results.
 - Default export directory `<XDG Pictures>/Screenshoots` with localized XDG resolution, configurable chronological filename pattern/extension, and collision-safe naming.
-- Strict versioned TOML configuration with 20 configurable editor shortcuts and validated example config.
+- Strict versioned TOML configuration with 20 configurable editor shortcuts and validated example config (version aligned to `0.0.1`).
+- System-wide configuration at `/etc/xdg/lugsnap/config.toml` (or first existing `$XDG_CONFIG_DIRS` entry) merged with user overrides field by field, with automatic fallback to system/defaults when user settings are absent or deleted.
+- Arch Linux packages `lugsnap-git` (default, latest upstream `main` branch source build) and `lugsnap-bin` (versioned prebuilt x86_64 release archive with SHA-256 verification), `scripts/setup.sh` installation helper, and installed system default config via pacman backup mechanism.
+- Manual-only release infrastructure (`workflow_dispatch` with explicit version, default dry run, license guard, archive checksum verification) prepared for initial version `0.0.1`.
 - CLI commands `capture`, `open`, `ocr`, `info`, `config show`, `completion` with JSON output, structured errors, and exit codes 0/1/2/3.
 - `scripts/print.sh` Print binding helper and Astro/Starlight public documentation site with GitHub Pages deployment.
 - Canonical root changelog synchronized into the documentation site at build time.

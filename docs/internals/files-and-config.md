@@ -2,12 +2,14 @@
 
 ## Configuration loading (`crates/config`)
 
-- Config file: `$XDG_CONFIG_HOME/lugsnap/config.toml`, falling back to `$HOME/.config/lugsnap/config.toml`. Missing file uses defaults.
-- TOML with strict unknown-field rejection and `version = 1` validation.
-- Sections: `[desktop]`, `[capture]`, `[paths]`, `[files]`, `[editor]`, `[editor.shortcuts]`, `[ocr]`, `[ui]`.
-- Invalid tools, themes, languages, empty OCR languages, invalid shortcut chords/conflicts, invalid filename patterns, and invalid extensions are errors.
-- Empty `[paths] output_dir` normalizes to `None`, meaning dynamic XDG resolution at export time.
-- `config.example.toml` is parsed and validated by the `lugsnap-config` test suite.
+- Precedence: built-in defaults → first existing system file in `$XDG_CONFIG_DIRS` (default `/etc/xdg/lugsnap/config.toml`) → user file `$XDG_CONFIG_HOME/lugsnap/config.toml` (fallback `$HOME/.config/lugsnap/config.toml`).
+- `XDG_CONFIG_DIRS` entries are split on `:`; absolute directories are searched in order and deduplicated, relative/empty entries are ignored, and `/etc/xdg` is the fallback when no absolute entry remains. `XDG_CONFIG_HOME` must be absolute; otherwise `$HOME/.config` is used.
+- Layers are parsed as partial TOML with `#[serde(deny_unknown_fields)]`, validated (including `version = 1` when present, scalar fields, and shortcut chord syntax), and merged field by field into `Config`: user fields override system fields; unspecified user fields inherit system values. A missing or deleted user file automatically falls back to the system layer; no files yields `Config::default()`.
+- A malformed or invalid layer is always reported (`ConfigError::Io`, `Parse`, `UnsupportedVersion`, field-specific validation errors, `InvalidShortcuts`), even when a user file exists. Merged config is validated again so cross-layer shortcut conflicts are rejected.
+- `LoadedConfig` exposes the user `path`/`exists`, `system_path` (first existing candidate or first search candidate when none exists), `system_exists`, and effective `config`. `config show --json` exposes the same path fields; human output prints both layers.
+- Empty `[paths] output_dir` and `[capture] preferred_output` normalize to `None`; an explicit empty user value overrides and clears a non-empty system value. `[paths] output_dir` empty resolves dynamically at export time.
+- `config.example.toml` is parsed and validated by the `lugsnap-config` test suite and installed as `/etc/xdg/lugsnap/config.toml` by both Arch packages (pacman backup entry).
+- Both Arch packages never touch user config. `scripts/setup.sh` validates the host and invokes the PKGBUILD; releases publish manual-only.
 
 CLI overrides take precedence over config: `--windowed`/`--fullscreen`, `--initial-tool`, `-o/--output`, `--monitor`, and `ocr --language` (which skips config loading).
 

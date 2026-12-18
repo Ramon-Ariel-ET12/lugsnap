@@ -24,4 +24,5 @@ This directory documents how lugsnap is built and maintained. User-facing docume
 
 - [`../CHANGELOG.md`](../CHANGELOG.md) — canonical user-visible change history.
 - [`../config.example.toml`](../config.example.toml) — validated configuration example.
-- [`../web`](../web) — Astro/Starlight public documentation site.
+- [`../packaging/arch/README.md`](../packaging/arch/README.md) — Arch packages (`lugsnap-git`, `lugsnap-bin`), shell installation helper, and license/release constraints.
+- [`../web`](../web) — Astro/Starlight public documentation site (Bun toolchain).

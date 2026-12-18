@@ -38,12 +38,12 @@ Only implemented functionality is listed here.
 ## CLI and configuration
 
 - Commands: `capture` (alias `c`), `open`, `ocr`, `info` (alias `i`), `config show`, `completion`; JSON output, structured errors, exit codes 0/1/2/3.
-- Strict TOML v1 config with 20 configurable shortcuts, capture/desktop/paths/files/editor/ocr/ui sections, validated example config; `config show` reports resolved defaults.
+- Strict TOML v1 config with 20 configurable shortcuts, capture/desktop/paths/files/editor/ocr/ui sections, validated example config; field-level merging of built-in defaults → system (`/etc/xdg/lugsnap/config.toml` or `$XDG_CONFIG_DIRS`) → user (`$XDG_CONFIG_HOME`/`~/.config`); `config show` reports both layers and resolved defaults.
 - `scripts/print.sh` Print binding helper.
 
 ## Known limitations
 
 - Linux Wayland/wlroots-compatible compositors only; no X11/portal fallback.
-- No packaged release/AUR/binaries yet; no license selected.
+- Arch packages (`lugsnap-git` default, `lugsnap-bin` prebuilt) are prepared in `packaging/arch`; no GitHub Release has been published yet and no license has been selected, so redistribution/publication is blocked.
 - Multi-monitor capture requires appropriate compositor support and manual verification of your output layout.
 - No inline OCR language picker; edit config to change languages.
