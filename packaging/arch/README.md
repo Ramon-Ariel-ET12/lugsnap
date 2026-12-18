@@ -22,12 +22,12 @@ User configuration (`$XDG_CONFIG_HOME/lugsnap/config.toml`, fallback `~/.config/
 
 ## Runtime and build dependencies
 
-Required runtime packages are `fontconfig`, `freetype2`, `expat`, `libpng`, `brotli`, `bzip2`, `zlib`, `gcc-libs`, `wayland`, `libxkbcommon`, and `ttf-dejavu`. Clipboard support and OCR are supplied by optional tools:
+Required runtime packages are `bash`, `fontconfig`, `gcc-libs`, `libxkbcommon`, `ttf-dejavu`, and `wayland` (the direct runtime dependencies verified from the binaries' `NEEDED` entries). Clipboard support and OCR are supplied by optional tools:
 
 - `wl-clipboard` (`wl-copy`) for image/text clipboard operations
 - `tesseract` plus `tesseract-data-*` language packs for OCR
 
-`lugsnap-git` builds with `rust` (`cargo`), `git`, `pkgconf`, and the Wayland/XKB/Fontconfig development packages provided by `wayland`, `libxkbcommon`, and `fontconfig`. `lugsnap-bin` never builds from source; it only extracts and installs the verified release archive.
+`lugsnap-git` builds with its explicit `makedepends`: `git`, `pkgconf`, `rust`, `wayland`, `libxkbcommon`, and `fontconfig` (on Arch Linux, `base-devel` supplies the remaining compiler/build tools). `lugsnap-bin` never builds from source; it only extracts and installs the verified release archive.
 
 ## Building and inspecting locally
 
@@ -40,7 +40,11 @@ namcap PKGBUILD
 namcap lugsnap-git-*.pkg.tar.zst
 ```
 
+For reproducible release archives, build with `./scripts/build-release.sh` before running `./scripts/package-release.sh 0.0.1 <outdir>`; the script remaps checkout and Cargo registry paths to fixed prefixes used by the release workflow.
+
 The same commands work in `packaging/arch/lugsnap-bin`, except that `makepkg --verifysource` (and `build`) require the official v`pkgver` release archive to be published. `lugsnap-bin` never falls back to another version and contains no `SKIP` checksum for the archive: `sha256sums` must match the exact release asset generated from the same commit.
+
+`makepkg` creates generated artifacts in the package directory (`src/`, `pkg/`, `*.pkg.tar.zst`, and the `lugsnap-git/lugsnap/` source checkout); these are ignored by `.gitignore` and must not be committed.
 
 The repository installation helper wraps the same PKGBUILDs:
 
@@ -51,7 +55,7 @@ The repository installation helper wraps the same PKGBUILDs:
 ./scripts/setup.sh --help
 ```
 
-It refuses to run `makepkg` as root and does not maintain a second build recipe.
+It refuses to run `makepkg` as root, validates Arch Linux and the required tools, and does not maintain a second build recipe. `--git` clones and builds the upstream `main` branch from GitHub; local uncommitted changes in this working tree are not included. `--bin` requires `curl` and network access, and only works once the exact v`pkgver` GitHub Release archive has been published.
 
 ## Release and license status
 

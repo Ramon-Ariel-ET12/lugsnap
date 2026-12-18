@@ -15,8 +15,15 @@ Native Wayland screenshot capture and fullscreen image editor written in Rust an
 
 - Linux Wayland session on a wlroots-compatible compositor (Hyprland, Sway, etc.).
 - Rust stable 1.95+ / edition 2024 for source builds; build dependencies per distro (`pkg-config`/`pkgconf`, Wayland, `libxkbcommon`, Fontconfig, a sans-serif font).
-- Runtime libraries: `fontconfig`, `freetype2`, `expat`, `libpng`, `brotli`, `bzip2`, `zlib`, `gcc-libs`, `wayland`, `libxkbcommon`, and a sans-serif font such as `ttf-dejavu`.
+- Runtime packages: `bash`, `fontconfig`, `gcc-libs`, `wayland`, `libxkbcommon`, and a sans-serif font such as `ttf-dejavu`.
 - Optional runtime tools: `wl-copy` (`wl-clipboard`) for clipboard, `tesseract` plus language packs for OCR.
+
+## Architecture and performance
+
+- Cohesive workspace: `lugsnap-core` (pure domain + application ports), `lugsnap-io` (config, image codecs, export, bounded process runner), `lugsnap-platform` (Wayland capture, clipboard, OCR, launcher/IPC), `lugsnap-editor` (document/raster/viewport), and thin `lugsnap`/`lugsnap-desktop` binaries. The CLI does not compile Slint or the editor; the editor never depends on Slint/process/platform code.
+- Warm editor startup: the CLI lazily starts a per-user persistent `lugsnap-desktop --daemon` over a Unix socket (`$XDG_RUNTIME_DIR/lugsnap/editor.sock`, 0700 directory / 0600 socket, bounded protocol, stale-socket recovery, 300 s idle exit) and falls back to direct spawn if the daemon is unavailable. Set `LUGSNAP_NO_DAEMON=1` to force direct spawn. Capture-to-editor transport uses fast P6 PPM bytes; export/clipboard convert to PNG once.
+- Responsive UI: direct `ab_glyph` text rendering (no `imageproc`), exact O(area) box blur, bounded rotated-privacy work, a cached drag base canvas, worker-thread save/copy and OCR rendering/recognition/text-copy, cached Tesseract languages, and explicit timeouts that kill/reap hung external tools.
+- Renderer: FemtoVG (GPU-accelerated Wayland) is the default/packaged renderer; a software-only compatibility build is available with `cargo build -p lugsnap-desktop --no-default-features --features renderer-software --release --locked`.
 
 ## Installation
 
@@ -50,6 +57,8 @@ On other Wayland distributions, build from source:
 git clone https://github.com/Ramon-Ariel-ET12/lugsnap.git
 cd lugsnap
 cargo build --release --workspace --locked
+# reproducible release binaries (used by packaging/release workflow):
+./scripts/build-release.sh
 ```
 
 Install dependencies and bind `scripts/print.sh` to your compositor's Print key. Full instructions, including Arch package details, Wayland/Hyprland fullscreen allowlist notes, and system/user configuration behavior, are in the [public documentation](https://ramon-ariel-et12.github.io/lugsnap/).
@@ -72,6 +81,7 @@ See [`config.example.toml`](config.example.toml) and the [Configuration referenc
 ./target/release/lugsnap --json ocr screenshot.png -l eng
 ./target/release/lugsnap config show
 ./target/release/lugsnap info
+LUGSNAP_NO_DAEMON=1 ./target/release/lugsnap open screenshot.png --windowed
 ```
 
 OCR workflow: click the OCR toolbar button (or press `O`) → full image is recognized automatically → drag across recognized text (double-click selects a word, triple-click a line, `Ctrl+A` selects all) → press `Ctrl+C` or use Copy/Copy All.

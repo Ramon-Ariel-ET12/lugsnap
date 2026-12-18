@@ -10,6 +10,7 @@
 
 mod args;
 mod controller;
+mod daemon;
 mod image_loading;
 mod ocr_cache;
 mod ocr_payload;
@@ -23,7 +24,7 @@ mod text_editing;
 use std::process::ExitCode;
 
 use clap::Parser;
-use lugsnap_application::EditorOpenOptions;
+use lugsnap_core::application::EditorOpenOptions;
 
 use crate::args::Args;
 use crate::image_loading::load_input;
@@ -43,8 +44,11 @@ fn main() -> ExitCode {
 }
 
 fn run(args: &Args) -> Result<(), DesktopError> {
-    let (raster, name) = load_input(args)?;
     let settings = DesktopSettings::load().map_err(DesktopError::Config)?;
+    if args.daemon {
+        return daemon::run_daemon(args, settings);
+    }
+    let (raster, name) = load_input(args)?;
     let options = EditorOpenOptions {
         output: args.output.clone(),
         fullscreen: args.fullscreen(settings.start_fullscreen),
@@ -56,7 +60,7 @@ fn run(args: &Args) -> Result<(), DesktopError> {
 #[derive(Debug, thiserror::Error)]
 enum DesktopError {
     #[error(transparent)]
-    Image(#[from] lugsnap_application::ImageError),
+    Image(#[from] lugsnap_core::application::ImageError),
     #[error("configuration error: {0}")]
     Config(String),
     #[error("desktop platform error: {0}")]
@@ -92,7 +96,10 @@ mod tests {
         assert_eq!((raster.width(), raster.height()), (2, 1));
         assert_eq!(name, "shot.ppm");
         assert!(!args.fullscreen(true));
-        assert_eq!(args.initial_tool, Some(lugsnap_domain::EditorTool::Crop));
+        assert_eq!(
+            args.initial_tool,
+            Some(lugsnap_core::domain::EditorTool::Crop)
+        );
     }
 
     #[test]
@@ -103,7 +110,7 @@ mod tests {
         let error = load_input(&args).expect_err("missing file must fail");
         assert!(matches!(
             error,
-            lugsnap_application::ImageError::NotFound { .. }
+            lugsnap_core::application::ImageError::NotFound { .. }
         ));
     }
 

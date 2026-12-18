@@ -1,4 +1,4 @@
-use lugsnap_config::Config;
+use lugsnap_io::config::Config;
 use serde::Serialize;
 
 use crate::cli::{ConfigAction, ConfigArgs};
@@ -23,7 +23,7 @@ pub fn run(args: ConfigArgs, json: bool) -> Result<(), CliError> {
 }
 
 fn show(json: bool) -> Result<(), CliError> {
-    let loaded = lugsnap_config::load().map_err(CliError::from_config)?;
+    let loaded = lugsnap_io::config::load().map_err(CliError::from_config)?;
 
     if json {
         let output = ConfigOutput {
@@ -88,7 +88,7 @@ fn show(json: bool) -> Result<(), CliError> {
         "Output directory: {}",
         match &config.paths.output_dir {
             Some(path) => path.display().to_string(),
-            None => lugsnap_export::resolve_default_output_dir()
+            None => lugsnap_io::export::resolve_default_output_dir()
                 .map(|resolved| format!("{} (default)", resolved.path.display()))
                 .unwrap_or_else(|_| "(default screenshot directory)".to_owned()),
         }

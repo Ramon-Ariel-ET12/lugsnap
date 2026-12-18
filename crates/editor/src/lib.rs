@@ -12,8 +12,8 @@ mod raster;
 mod viewport;
 
 pub use document::{
-    AnnotationStyle, Bounds, EditorDocument, EditorError, InteractionKind, Point, PreviewShape,
-    ROTATION_HANDLE_OFFSET, ResizeHandle, normalize_angle, rotate_point, rotation_handle_base,
-    rotation_handle_position,
+    AnnotationStyle, Bounds, EditorDocument, EditorError, InteractionKind, OcrRenderSnapshot,
+    Point, PreviewShape, ROTATION_HANDLE_OFFSET, ResizeHandle, normalize_angle, rotate_point,
+    rotation_handle_base, rotation_handle_position,
 };
 pub use viewport::{ViewportState, ViewportTransform, scroll_zoom_factor};

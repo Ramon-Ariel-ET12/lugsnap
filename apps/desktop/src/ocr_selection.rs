@@ -4,7 +4,7 @@
 //! and whitespace units. Selection is stored as anchor/focus insertion
 //! boundaries, like a text editor, not as selected graphic objects.
 
-use lugsnap_domain::{OcrDocument, OcrWord, Rect};
+use lugsnap_core::domain::{OcrDocument, OcrWord, Rect};
 use lugsnap_editor::{Bounds, Point};
 
 /// One unit in the selectable OCR text stream.
@@ -621,7 +621,7 @@ impl OcrOrigin {
 
 #[cfg(test)]
 mod tests {
-    use lugsnap_domain::{Confidence, OcrBlock, OcrChar, OcrLanguage, OcrLine, OcrWord};
+    use lugsnap_core::domain::{Confidence, OcrBlock, OcrChar, OcrLanguage, OcrLine, OcrWord};
 
     use super::*;
 

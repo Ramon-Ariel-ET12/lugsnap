@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use clap::{ArgAction, Args, Parser, Subcommand};
-use lugsnap_domain::{EditorTool, MonitorName, OcrLanguage};
+use lugsnap_core::domain::{EditorTool, MonitorName, OcrLanguage};
 
 /// Copy-pasteable usage examples shown at the bottom of root help.
 pub const EXAMPLES: &str = "\
@@ -125,10 +125,10 @@ pub struct CaptureArgs {
 
 impl CaptureArgs {
     /// Resolves the capture target, defaulting to the whole desktop.
-    pub fn target(&self) -> lugsnap_domain::CaptureTarget {
+    pub fn target(&self) -> lugsnap_core::domain::CaptureTarget {
         match &self.monitor {
-            Some(monitor) => lugsnap_domain::CaptureTarget::Monitor(monitor.clone()),
-            None => lugsnap_domain::CaptureTarget::Desktop,
+            Some(monitor) => lugsnap_core::domain::CaptureTarget::Monitor(monitor.clone()),
+            None => lugsnap_core::domain::CaptureTarget::Desktop,
         }
     }
 }
@@ -222,7 +222,7 @@ mod tests {
         let Some(Command::Capture(args)) = cli.command else {
             panic!("expected capture");
         };
-        assert_eq!(args.target(), lugsnap_domain::CaptureTarget::Desktop);
+        assert_eq!(args.target(), lugsnap_core::domain::CaptureTarget::Desktop);
         assert!(!args.no_edit);
         assert!(args.initial_tool.is_none());
     }

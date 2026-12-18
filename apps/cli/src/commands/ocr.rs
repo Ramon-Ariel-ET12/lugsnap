@@ -1,7 +1,9 @@
-use lugsnap_application::{OcrCommand, OcrResult, OcrService};
-use lugsnap_clipboard::WlCopyClipboard;
-use lugsnap_domain::{OcrBlock, OcrDocument, OcrLanguage, OcrLine, OcrOptions, OcrWord, Rect};
-use lugsnap_ocr::TesseractEngine;
+use lugsnap_core::application::{OcrCommand, OcrResult, OcrService};
+use lugsnap_core::domain::{
+    OcrBlock, OcrDocument, OcrLanguage, OcrLine, OcrOptions, OcrWord, Rect,
+};
+use lugsnap_platform::clipboard::WlCopyClipboard;
+use lugsnap_platform::ocr::TesseractEngine;
 use serde::Serialize;
 use tracing::debug;
 
@@ -114,7 +116,7 @@ pub fn run(args: OcrArgs, json: bool) -> Result<(), CliError> {
     let language = match args.language {
         Some(language) => language,
         None => {
-            let loaded = lugsnap_config::load().map_err(CliError::from_config)?;
+            let loaded = lugsnap_io::config::load().map_err(CliError::from_config)?;
             let configured = loaded.config.ocr_language_string();
             OcrLanguage::new(&configured).map_err(|error| {
                 CliError::application(format!("invalid OCR language in config: {error}"))

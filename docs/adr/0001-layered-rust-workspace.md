@@ -1,6 +1,6 @@
 # ADR 0001: Layered Rust Workspace
 
-- Status: Accepted (amended for native capture/editor crates)
+- Status: Superseded for crate granularity by [ADR 0013](0013-cohesive-workspace-performance-and-editor-daemon.md); dependency direction and purity rules remain in force
 - Date: 2026-12-17
 
 ## Context

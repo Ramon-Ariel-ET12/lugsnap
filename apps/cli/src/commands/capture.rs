@@ -1,8 +1,8 @@
-use lugsnap_application::{CaptureCommand, CaptureResult, CaptureService};
-use lugsnap_capture::WaylandCapture;
-use lugsnap_clipboard::WlCopyClipboard;
-use lugsnap_editor_launcher::DesktopEditorLauncher;
-use lugsnap_export::{ExportOptions, FileExporter};
+use lugsnap_core::application::{CaptureCommand, CaptureResult, CaptureService};
+use lugsnap_io::export::{ExportOptions, FileExporter};
+use lugsnap_platform::capture::WaylandCapture;
+use lugsnap_platform::clipboard::WlCopyClipboard;
+use lugsnap_platform::launcher::DesktopEditorLauncher;
 use serde::Serialize;
 use tracing::debug;
 
@@ -23,7 +23,7 @@ struct CaptureOutput {
 /// Executes `lugsnap capture`.
 pub fn run(args: CaptureArgs, json: bool) -> Result<(), CliError> {
     let target = args.target();
-    let loaded = lugsnap_config::load().map_err(CliError::from_config)?;
+    let loaded = lugsnap_io::config::load().map_err(CliError::from_config)?;
     let config = loaded.config;
     let edit = if args.no_edit {
         None

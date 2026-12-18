@@ -106,6 +106,7 @@ impl Sandbox {
             .env("XDG_CONFIG_DIRS", &self.system_config_home)
             .env("WAYLAND_DISPLAY", "wayland-test")
             .env("XDG_SESSION_TYPE", "wayland")
+            .env("LUGSNAP_NO_DAEMON", "1")
             .env_remove("RUST_LOG");
         command
     }
@@ -322,6 +323,22 @@ fn open_file_launches_desktop_with_default_fullscreen_and_output() {
             .any(|pair| pair == ["--output", "/tmp/edited.png"])
     );
     assert_eq!(recorder.stdin(), ONE_PIXEL_PNG);
+}
+
+#[test]
+fn json_open_desktop_stderr_is_captured_into_structured_error() {
+    let sandbox = Sandbox::new();
+    sandbox.script("lugsnap-desktop", "echo 'desktop boom' >&2\nexit 1");
+    let image = sandbox.write_file("shot.png", ONE_PIXEL_PNG);
+
+    let output = sandbox.run(&["--json", "open", image.to_str().expect("utf8")]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(stdout_text(&output).is_empty());
+    let stderr = stderr_text(&output);
+    let value: Value = serde_json::from_str(&stderr).expect("stderr must be pure JSON");
+    let message = value["error"]["message"].as_str().unwrap_or("");
+    assert!(message.contains("desktop boom"), "{message}");
+    assert_eq!(value["error"]["kind"], "application_error");
 }
 
 #[test]

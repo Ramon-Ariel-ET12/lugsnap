@@ -1,0 +1,17 @@
+[package]
+name = "lugsnap-platform"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Wayland capture, session detection, clipboard, OCR, and editor-launch adapters for lugsnap"
+
+[dependencies]
+image.workspace = true
+lugsnap-core.workspace = true
+lugsnap-io.workspace = true
+thiserror.workspace = true
+wayland-client = { version = "0.31", features = ["system"] }
+wlr-capture.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

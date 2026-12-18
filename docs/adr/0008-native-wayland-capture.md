@@ -1,6 +1,6 @@
 # ADR 0008: Native Wayland Capture via wlr-capture
 
-- Status: Accepted
+- Status: Accepted (transport and input limits amended by ADR 0013)
 - Date: 2026-12-18
 
 ## Context

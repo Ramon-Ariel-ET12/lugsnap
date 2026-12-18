@@ -23,7 +23,7 @@ From a lugsnap checkout:
 ./scripts/setup.sh --help
 ```
 
-The helper validates Arch Linux and the required tools, refuses to run `makepkg` as root, and invokes the PKGBUILD with the standard `makepkg -si` workflow. For `lugsnap-git`, install the build prerequisites first:
+The helper validates Arch Linux and the required tools, refuses to run `makepkg` as root, and invokes the PKGBUILD with the standard `makepkg -si` workflow. `--git` clones and builds the latest upstream `main` branch from GitHub (local uncommitted changes in the checkout are not included). For `lugsnap-git`, install the build prerequisites first:
 
 ```bash
 sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon fontconfig
@@ -31,7 +31,7 @@ sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon fontcon
 
 `lugsnap-git` fetches the latest `main` branch and builds with `cargo build --workspace --release --locked`. Its package version uses the `RELEASE.rREVISION` format (for example `0.0.1.r123`) from the workspace version and upstream commit count.
 
-`lugsnap-bin` downloads the exact versioned asset `lugsnap-<pkgver>-x86_64-unknown-linux-gnu.tar.gz` from the official GitHub Release and verifies its SHA-256 checksum from the PKGBUILD; it never falls back to another version or builds from source. No official release is available yet because the project has not selected a license, so `lugsnap-bin` currently requires that release blocker to be resolved first.
+`lugsnap-bin` requires `curl` and network access (install `base-devel curl` first), downloads the exact versioned asset `lugsnap-<pkgver>-x86_64-unknown-linux-gnu.tar.gz` from the official GitHub Release, and verifies its SHA-256 checksum from the PKGBUILD; it never falls back to another version or builds from source. No official release is available yet because the project has not selected a license, so `lugsnap-bin` currently requires that release blocker to be resolved first.
 
 ## Build or inspect packages manually
 
@@ -59,7 +59,7 @@ namcap lugsnap-bin-*.pkg.tar.zst
 
 ## Runtime dependencies
 
-Both packages depend on the required Wayland/editor runtime libraries and font: `fontconfig`, `freetype2`, `expat`, `libpng`, `brotli`, `bzip2`, `zlib`, `gcc-libs`, `wayland`, `libxkbcommon`, and `ttf-dejavu`.
+Both packages depend on the direct runtime libraries and font needed by the binaries: `bash`, `fontconfig`, `gcc-libs`, `libxkbcommon`, `ttf-dejavu`, and `wayland`. Transitive libraries (such as FreeType and image codecs required by Fontconfig) are pulled automatically.
 
 Clipboard and OCR helpers are optional dependencies:
 

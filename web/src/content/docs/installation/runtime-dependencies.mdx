@@ -10,8 +10,9 @@ description: System libraries and optional tools required by lugsnap.
 | Linux Wayland session with wlroots-compatible compositor | — | Native capture via `ext-image-copy-capture-v1` or `zwlr-screencopy-v1` |
 | Wayland client libraries | `wayland` | Wayland connection and capture protocols |
 | XKB common library | `libxkbcommon` | Keyboard handling in the editor |
-| Fontconfig and its linked libraries | `fontconfig`, `freetype2`, `expat`, `libpng`, `brotli`, `bzip2`, `zlib` | Slint window, font discovery, and rendering |
+| Fontconfig | `fontconfig` | Slint window font discovery and rendering (fontconfig pulls its own FreeType and image libraries) |
 | GCC runtime libraries | `gcc-libs` | Runtime support linked by the binaries |
+| Shell (for the installed Print helper) | `bash` | `/usr/share/lugsnap/scripts/print.sh` helper |
 | A sans-serif system font (for example DejaVu Sans) | `ttf-dejavu` | Editor text annotations and UI |
 | Rust stable 1.95+ / Cargo | `rust` | Only when building from source or installing `lugsnap-git` |
 

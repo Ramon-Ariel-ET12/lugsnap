@@ -2,21 +2,21 @@
 
 The OCR engine and selection logic are split into infrastructure and desktop interaction layers:
 
-- `crates/ocr` invokes Tesseract and parses hOCR into domain types.
-- `crates/application/src/ocr.rs` exposes `OcrService` over an `OcrEngine` port.
+- `crates/platform/src/ocr` invokes Tesseract and parses hOCR into domain types.
+- `crates/core/src/application/ocr.rs` exposes `OcrService` over an `OcrEngine` port.
 - `apps/desktop/src/ocr_region.rs` holds region geometry, phases, raster extraction, and stale-result acceptance.
 - `apps/desktop/src/ocr_selection.rs` flattens `OcrDocument` into a logical text layout and range selection.
 - `apps/desktop/src/ocr_cache.rs` caches results by source revision and region.
 - `apps/desktop/src/controller.rs` orchestrates the interaction and UI properties.
 
-## Engine adapter (`crates/ocr`)
+## Engine adapter (`crates/platform/src/ocr`)
 
 `TesseractEngine` implements both file and encoded-image recognition:
 
-- Validates every `+`-separated requested language segment against `tesseract --list-langs`. Missing packs return `OcrError::MissingLanguages { missing, available, hint }`; never silently falls back.
+- Validates every `+`-separated requested language segment against `tesseract --list-langs`. The installed language list is cached once per process to avoid spawning `--list-langs` on every recognition. Missing packs return `OcrError::MissingLanguages { missing, available, hint }`; never silently falls back.
 - Runs `tesseract stdin stdout -l <lang> -c hocr_char_boxes=1 hocr` for in-memory images (PNG bytes over stdin, no temp files) and the equivalent file command for `lugsnap ocr`.
-- Uses `lugsnap_process::ProcessRunner` (shell-free; injectable for tests).
-- Parses hOCR with `crates/ocr/src/parser.rs`:
+- Uses `lugsnap_io::process::ProcessRunner` (shell-free; injectable for tests) with explicit timeouts (15 s language listing, 120 s recognition); timed-out children are killed and reaped.
+- Parses hOCR with `crates/platform/src/ocr/parser.rs`:
   - Reads `ocr_page` → `ocr_carea`/`ocrx_block` → `ocr_line` → `ocrx_word` → `ocrx_cinfo` spans.
   - Uses engine-provided `x_bboxes` for character boxes and `x_conf` confidence; word `bbox`/`x_wconf`; line/block boxes fall back to measured unions.
   - Decodes XML/HTML entities (`&amp;`, numeric hex/decimal, etc.) and preserves UTF-8 text; multi-codepoint span content stays one unit.
@@ -67,13 +67,13 @@ Selection is a text-editor range, not selected objects:
 
 ## Clipboard and shortcuts
 
-`OcrCopy`/selection copy use `WlCopyClipboard` through `OcrService`/the existing clipboard abstraction. `Ctrl+C` while OCR is active (`controller::ocr_editor_shortcut` + `handle_copy_shortcut`) copies OCR selection text rather than image copy & exit. `Ctrl+A` selects all OCR text. Both are intercepted before normal shortcut resolution only while OCR is active; tools/shortcuts work normally otherwise.
+`OcrCopy`/selection copy use `WlCopyClipboard` through `OcrService`/the existing clipboard abstraction; copying recognized text runs on a worker thread (`wl-copy` timeout 10 s) and reports completion/errors back through the UI output callback. `Ctrl+C` while OCR is active (`controller::ocr_editor_shortcut` + `handle_copy_shortcut`) copies OCR selection text rather than image copy & exit. `Ctrl+A` selects all OCR text. Both are intercepted before normal shortcut resolution only while OCR is active; tools/shortcuts work normally otherwise.
 
 `Ctrl+C` with no OCR selection shows "Select OCR text to copy" and never exits the editor.
 
 ## Async execution, staleness, and cache
 
-- `start_ocr_target` increments a monotonic operation id, sets phase `Processing`, renders/encodes input on the UI side, and spawns a worker thread using `OcrService`/`TesseractEngine`.
+- `start_ocr_target` increments a monotonic operation id, sets phase `Processing`, captures a sendable `EditorDocument::ocr_snapshot()`, and spawns a worker thread. The worker renders the cropped snapshot, extracts any region, encodes PNG, and runs `OcrService`/`TesseractEngine` — no full-image render/encode blocks the UI thread.
 - The worker sends `(payload, error, operation_id)` through `slint::invoke_from_event_loop`; `handle_ocr_finished` applies results only when `should_accept_ocr_result` confirms the operation is current, phase is Processing, and pending source revision still matches current `source_revision`.
 - New activations, region changes, Clear/Cancel, Escape, or source revision changes increment the operation id or update pending state so stale callbacks are discarded. Escape during Processing discards the result without blocking the worker.
 - `OcrCache` stores `(source_revision, Option<Rect>, OcrDocument)` where `Option<Rect>` is `Some(region)` for regional OCR and `None` for full image. Matching source + target reuses the cached document immediately; zoom/pan/ordinary annotations leave the revision unchanged; crop/privacy edits invalidate it. Different region/target misses and clears prior overlay state.

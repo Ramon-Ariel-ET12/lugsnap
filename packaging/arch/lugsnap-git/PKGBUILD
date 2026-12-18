@@ -10,7 +10,7 @@ pkgdesc="Native Wayland screenshot capture and fullscreen image editor with OCR"
 arch=('x86_64' 'aarch64')
 url="https://github.com/Ramon-Ariel-ET12/lugsnap"
 license=('LicenseRef-Unlicensed')
-depends=('bash' 'fontconfig' 'freetype2' 'expat' 'libpng' 'brotli' 'bzip2' 'zlib' 'gcc-libs' 'wayland' 'libxkbcommon' 'ttf-dejavu')
+depends=('bash' 'fontconfig' 'gcc-libs' 'libxkbcommon' 'ttf-dejavu' 'wayland')
 optdepends=(
   'wl-clipboard: copy images and OCR text to the clipboard'
   'tesseract: OCR text recognition engine'

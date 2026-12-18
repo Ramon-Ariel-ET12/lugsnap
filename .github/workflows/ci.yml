@@ -42,8 +42,8 @@ jobs:
 
       - name: Validate helper scripts
         run: |
-          bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh
-          shellcheck scripts/print.sh scripts/setup.sh scripts/package-release.sh
+          bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh scripts/build-release.sh
+          shellcheck scripts/print.sh scripts/setup.sh scripts/package-release.sh scripts/build-release.sh
 
       - name: Check formatting
         run: cargo fmt --all -- --check

@@ -1,7 +1,7 @@
-use lugsnap_application::{
+use lugsnap_core::application::{
     ApplicationError, CaptureError, ClipboardError, EditorError, OcrError, ToolError,
 };
-use lugsnap_config::ConfigError;
+use lugsnap_io::config::ConfigError;
 use thiserror::Error;
 
 /// Stable error classification used in JSON error output.

@@ -2,20 +2,20 @@
 //! inline text editing, and output services.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use lugsnap_application::{EditorOpenOptions, EditorOutputService, EditorSaveResult, OcrService};
-use lugsnap_clipboard::WlCopyClipboard;
-use lugsnap_domain::{
+use lugsnap_core::application::{EditorOpenOptions, EditorOutputService, OcrService};
+use lugsnap_core::domain::{
     EditorTool, EncodedImage, ImageFormat, OcrOptions, RasterImage, Rect, ShortcutAction,
     TextAlign, ThemePreference,
 };
 use lugsnap_editor::{
     Bounds, EditorDocument, Point, PreviewShape, ViewportState, scroll_zoom_factor,
 };
-use lugsnap_export::{ExportOptions, FileExporter};
-use lugsnap_ocr::TesseractEngine;
+use lugsnap_io::export::{ExportOptions, FileExporter};
+use lugsnap_platform::clipboard::WlCopyClipboard;
+use lugsnap_platform::ocr::TesseractEngine;
 use slint::{
     CloseRequestResponse, Color, ComponentHandle, Image as SlintImage, ModelRc, SharedPixelBuffer,
     VecModel,
@@ -130,6 +130,17 @@ fn copy_shortcut_action(phase: OcrPhase, has_ocr_text: bool) -> CopyShortcutActi
     }
 }
 
+/// Why an editor session ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SessionOutcome {
+    /// Closed, cancelled, or discarded without saving.
+    Closed,
+    /// Image was saved to disk.
+    Saved,
+    /// Image was copied to the clipboard.
+    Copied,
+}
+
 /// Resolved editor presentation state and event handlers.
 pub struct EditorController {
     document: EditorDocument,
@@ -155,10 +166,13 @@ pub struct EditorController {
     text_editing: Option<TextEditingState>,
     text_focus_tick: u32,
     crop_session_baseline: Option<Bounds>,
+    fullscreen: bool,
+    output_busy: bool,
+    session_end: Option<Box<dyn FnOnce(SessionOutcome)>>,
 }
 
 impl EditorController {
-    fn new(
+    pub(crate) fn new(
         raster: RasterImage,
         name: String,
         options: &EditorOpenOptions,
@@ -193,6 +207,48 @@ impl EditorController {
             text_editing: None,
             text_focus_tick: 0,
             crop_session_baseline,
+            fullscreen: options.fullscreen,
+            output_busy: false,
+            session_end: None,
+        }
+    }
+
+    /// Replaces this controller with a fresh session and configures the UI.
+    pub(crate) fn begin_session(
+        &mut self,
+        ui: &AppWindow,
+        raster: RasterImage,
+        name: String,
+        options: EditorOpenOptions,
+        settings: DesktopSettings,
+        session_end: Box<dyn FnOnce(SessionOutcome)>,
+    ) {
+        let fullscreen = options.fullscreen;
+        let output = options.output.clone();
+        let settings_for_ui = settings.clone();
+        *self = Self::new(raster, name.clone(), &options, settings);
+        self.fullscreen = fullscreen;
+        self.session_end = Some(session_end);
+        configure_editor_ui(ui, &name, output.as_deref(), &settings_for_ui);
+        self.render_and_update(ui, Some("Ready".to_owned()));
+    }
+
+    /// Registers a one-shot session-end callback.
+    pub(crate) fn set_session_end(&mut self, callback: Box<dyn FnOnce(SessionOutcome)>) {
+        self.session_end = Some(callback);
+    }
+
+    pub(crate) fn finish_session(&mut self, ui: &AppWindow, outcome: SessionOutcome) {
+        self.output_busy = false;
+        hide_window(ui);
+        if let Some(callback) = self.session_end.take() {
+            callback(outcome);
+        }
+    }
+
+    fn restore_window(&self, ui: &AppWindow) {
+        if let Err(error) = show_editor_window(ui, self.fullscreen) {
+            eprintln!("error: failed to restore editor window: {error}");
         }
     }
 
@@ -1366,66 +1422,117 @@ impl EditorController {
         }
     }
 
-    fn render_encoded_png(&self) -> Result<EncodedImage, String> {
-        let raster = self.document.render().map_err(|error| error.to_string())?;
-        let png = lugsnap_image::encode_png(&raster).map_err(|error| error.to_string())?;
-        EncodedImage::new(ImageFormat::Png, png).map_err(|error| error.to_string())
-    }
-
-    fn output_service(&self) -> EditorOutputService<FileExporter, WlCopyClipboard> {
-        EditorOutputService::new(
-            FileExporter::with_options(ExportOptions {
-                output_dir: self.settings.output_dir.clone(),
-                naming: self.settings.file_naming.clone(),
-            }),
-            WlCopyClipboard::new(),
-        )
-    }
-
-    fn save_output(&mut self, ui: &AppWindow, copy: bool) -> Result<EditorSaveResult, String> {
-        let image = self.render_encoded_png()?;
+    fn start_output(&mut self, ui: &AppWindow, copy: bool) {
+        self.prepare_action(ui);
+        if self.output_busy {
+            return;
+        }
+        let raster = match self.document.render() {
+            Ok(raster) => raster,
+            Err(error) => {
+                ui.set_show_unsaved(false);
+                self.report_error(ui, error.to_string());
+                return;
+            }
+        };
         let destination = Self::output_destination(ui);
-        let service = self.output_service();
-        service
-            .save(&image, destination.as_deref(), copy)
-            .map_err(|error| error.to_string())
+        let settings = self.settings.clone();
+        self.output_busy = true;
+        ui.set_show_unsaved(false);
+        self.set_status(
+            ui,
+            if copy {
+                "Copying image…"
+            } else {
+                "Saving image…"
+            },
+            false,
+        );
+        // Hide immediately for instant feedback; the worker keeps the event loop
+        // responsive and a failure restores the window with an error status.
+        hide_window(ui);
+        let weak = ui.as_weak();
+        std::thread::spawn(move || {
+            let outcome = (|| -> Result<String, String> {
+                let png = lugsnap_io::image::encode_png(&raster).map_err(|e| e.to_string())?;
+                let image = EncodedImage::new(ImageFormat::Png, png).map_err(|e| e.to_string())?;
+                let service = EditorOutputService::new(
+                    FileExporter::with_options(ExportOptions {
+                        output_dir: settings.output_dir.clone(),
+                        naming: settings.file_naming.clone(),
+                    }),
+                    WlCopyClipboard::new(),
+                );
+                if copy {
+                    service.copy(&image).map_err(|e| e.to_string())?;
+                    Ok("Copied image to clipboard".to_owned())
+                } else {
+                    let result = service
+                        .save(&image, destination.as_deref(), false)
+                        .map_err(|e| e.to_string())?;
+                    Ok(format!("Saved to {}", result.path.display()))
+                }
+            })();
+            let (ok, message) = match outcome {
+                Ok(message) => (true, message),
+                Err(error) => (false, error),
+            };
+            let mark_saved = ok && !copy;
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    // This callback completes a save/copy attempt (success or
+                    // failure), so it is always a close-path completion; OCR
+                    // text copy uses close=false from its own worker.
+                    ui.invoke_output_finished(ok, message.into(), true, mark_saved);
+                }
+            });
+        });
     }
 
     fn save_and_exit(&mut self, ui: &AppWindow) {
-        self.prepare_action(ui);
-        match self.save_output(ui, false) {
-            Ok(result) => {
-                self.document.mark_saved();
-                self.update_chrome(ui);
-                ui.set_show_unsaved(false);
-                self.set_status(ui, format!("Saved to {}", result.path.display()), false);
-                hide_window(ui);
-            }
-            Err(error) => {
-                ui.set_show_unsaved(false);
-                self.report_error(ui, error);
-            }
-        }
+        self.start_output(ui, false);
     }
 
     fn copy_and_exit(&mut self, ui: &AppWindow) {
-        self.prepare_action(ui);
-        let result = self.render_encoded_png().and_then(|image| {
-            let service = self.output_service();
-            service.copy(&image).map_err(|error| error.to_string())
-        });
-        match result {
-            Ok(()) => {
-                self.document.mark_saved();
-                self.update_chrome(ui);
-                ui.set_show_unsaved(false);
-                self.set_status(ui, "Copied image to clipboard", false);
-                hide_window(ui);
+        self.start_output(ui, true);
+    }
+
+    fn handle_output_finished(
+        &mut self,
+        ui: &AppWindow,
+        ok: bool,
+        message: &str,
+        close: bool,
+        mark_saved: bool,
+    ) {
+        if close && !self.output_busy {
+            return;
+        }
+        if close {
+            self.output_busy = false;
+        }
+        if !ok {
+            if close {
+                self.restore_window(ui);
             }
-            Err(error) => {
-                ui.set_show_unsaved(false);
-                self.report_error(ui, error);
-            }
+            self.report_error(ui, message.to_owned());
+            return;
+        }
+        if mark_saved {
+            self.document.mark_saved();
+        }
+        self.update_chrome(ui);
+        ui.set_show_unsaved(false);
+        self.set_status(ui, message.to_owned(), false);
+        if close {
+            self.finish_session(
+                ui,
+                if mark_saved {
+                    SessionOutcome::Saved
+                } else {
+                    SessionOutcome::Copied
+                },
+            );
         }
     }
 
@@ -1436,7 +1543,8 @@ impl EditorController {
             ui.set_show_unsaved(true);
             CloseRequestResponse::KeepWindowShown
         } else {
-            CloseRequestResponse::HideWindow
+            self.finish_session(ui, SessionOutcome::Closed);
+            CloseRequestResponse::KeepWindowShown
         }
     }
 
@@ -1446,7 +1554,7 @@ impl EditorController {
         if self.document.is_dirty() && self.settings.confirm_before_discarding {
             ui.set_show_unsaved(true);
         } else {
-            hide_window(ui);
+            self.finish_session(ui, SessionOutcome::Closed);
         }
     }
 
@@ -1454,7 +1562,7 @@ impl EditorController {
         if self.document.is_dirty() && self.settings.confirm_before_discarding {
             ui.set_show_unsaved(true);
         } else {
-            hide_window(ui);
+            self.finish_session(ui, SessionOutcome::Closed);
         }
     }
 
@@ -1542,7 +1650,7 @@ impl EditorController {
 
     fn handle_confirm_discard(&mut self, ui: &AppWindow) {
         ui.set_show_unsaved(false);
-        hide_window(ui);
+        self.finish_session(ui, SessionOutcome::Closed);
     }
 
     fn handle_confirm_cancel(&mut self, ui: &AppWindow) {
@@ -1958,46 +2066,7 @@ impl EditorController {
             return;
         }
 
-        let raster = match self.document.render_for_ocr() {
-            Ok(raster) => raster,
-            Err(error) => {
-                self.ocr_pending_revision = None;
-                self.ocr_phase = OcrPhase::Error;
-                self.ocr_error = Some(error.to_string());
-                self.update_chrome(ui);
-                self.sync_overlays(ui);
-                self.update_context_props(ui);
-                self.report_error(ui, error);
-                return;
-            }
-        };
-        let Some(target) = target.clamped_to(raster.width(), raster.height()) else {
-            self.ocr_pending_revision = None;
-            self.ocr_phase = OcrPhase::Error;
-            self.ocr_error = Some("OCR region is outside the image".to_owned());
-            self.update_chrome(ui);
-            self.sync_overlays(ui);
-            self.update_context_props(ui);
-            self.set_status(ui, "OCR region is outside the image", true);
-            return;
-        };
-        self.ocr_target = Some(target);
-        let raster = match target {
-            OcrTarget::FullImage => raster,
-            OcrTarget::Region(rect) => match crop_raster_region(&raster, rect) {
-                Some(region) => region,
-                None => {
-                    self.ocr_pending_revision = None;
-                    self.ocr_phase = OcrPhase::Error;
-                    self.ocr_error = Some("failed to extract OCR region pixels".to_owned());
-                    self.update_chrome(ui);
-                    self.sync_overlays(ui);
-                    self.update_context_props(ui);
-                    self.set_status(ui, "failed to extract OCR region pixels", true);
-                    return;
-                }
-            },
-        };
+        let snapshot = self.document.ocr_snapshot();
         let language = self.settings.ocr_language.clone();
         let language_label = language.to_string();
         let weak = ui.as_weak();
@@ -2018,8 +2087,17 @@ impl EditorController {
         std::thread::spawn(move || {
             let options = OcrOptions::new(language);
             let service = OcrService::new(TesseractEngine::new(), WlCopyClipboard::new());
-            let outcome = lugsnap_image::encode_png(&raster)
+            let outcome = snapshot
+                .render()
                 .map_err(|error| error.to_string())
+                .and_then(|raster| match target {
+                    OcrTarget::FullImage => Ok(raster),
+                    OcrTarget::Region(rect) => crop_raster_region(&raster, rect)
+                        .ok_or_else(|| "failed to extract OCR region pixels".to_owned()),
+                })
+                .and_then(|raster| {
+                    lugsnap_io::image::encode_png(&raster).map_err(|error| error.to_string())
+                })
                 .and_then(|png| {
                     EncodedImage::new(ImageFormat::Png, png).map_err(|error| error.to_string())
                 })
@@ -2028,7 +2106,6 @@ impl EditorController {
                         .recognize_encoded(&encoded, options)
                         .map_err(|error| error.to_string())
                 })
-                .map_err(|error| error.to_string())
                 .and_then(|document| encode_document(&document));
             let (payload, error) = match outcome {
                 Ok(payload) => (payload, String::new()),
@@ -2150,12 +2227,23 @@ impl EditorController {
         self.refresh(ui, Some("OCR cleared".to_owned()));
     }
 
-    fn copy_text_to_clipboard(&self, ui: &AppWindow, text: &str, label: &str) {
-        let service = OcrService::new(TesseractEngine::new(), WlCopyClipboard::new());
-        match service.copy_text(text) {
-            Ok(()) => self.set_status(ui, label, false),
-            Err(error) => self.report_error(ui, error),
-        }
+    fn copy_text_to_clipboard(&mut self, ui: &AppWindow, text: &str, label: &str) {
+        let text = text.to_owned();
+        let label = label.to_owned();
+        let weak = ui.as_weak();
+        self.set_status(ui, "Copying text…", false);
+        std::thread::spawn(move || {
+            let service = OcrService::new(TesseractEngine::new(), WlCopyClipboard::new());
+            let (ok, message) = match service.copy_text(&text) {
+                Ok(()) => (true, label),
+                Err(error) => (false, error.to_string()),
+            };
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.invoke_output_finished(ok, message.into(), false, false);
+                }
+            });
+        });
     }
 
     fn handle_copy_shortcut(&mut self, ui: &AppWindow) {
@@ -2455,23 +2543,26 @@ fn raster_to_slint(raster: &RasterImage) -> SlintImage {
     SlintImage::from_rgba8(buffer)
 }
 
-/// Creates the Slint editor window, wires callbacks, and runs the event loop.
-pub fn run_editor(
-    raster: RasterImage,
-    name: String,
-    options: &EditorOpenOptions,
-    settings: DesktopSettings,
-) -> Result<(), DesktopError> {
+/// Creates the Slint editor window with the app identity and version set.
+pub(crate) fn create_editor_ui() -> Result<AppWindow, DesktopError> {
     let ui = AppWindow::new().map_err(|error| DesktopError::Platform(error.to_string()))?;
     slint::set_xdg_app_id(APP_ID).map_err(|error| {
         DesktopError::Platform(format!("failed to set application id: {error}"))
     })?;
     ui.set_app_version(env!("CARGO_PKG_VERSION").into());
-    ui.set_image_name(name.clone().into());
+    Ok(ui)
+}
+
+/// Applies per-session image names, output path, hints, and theme to the UI.
+pub(crate) fn configure_editor_ui(
+    ui: &AppWindow,
+    name: &str,
+    output: Option<&Path>,
+    settings: &DesktopSettings,
+) {
+    ui.set_image_name(name.into());
     ui.set_output_path(
-        options
-            .output
-            .as_ref()
+        output
             .map(|path| path.to_string_lossy().into_owned())
             .unwrap_or_default()
             .into(),
@@ -2515,15 +2606,39 @@ pub fn run_editor(
         ThemePreference::Dark => 1,
         ThemePreference::Light => 2,
     });
+}
 
-    let controller = Rc::new(RefCell::new(EditorController::new(
-        raster, name, options, settings,
-    )));
+/// Shows the editor window and applies its requested fullscreen mode.
+pub(crate) fn show_editor_window(ui: &AppWindow, fullscreen: bool) -> Result<(), DesktopError> {
+    ui.show()
+        .map_err(|error| DesktopError::Platform(error.to_string()))?;
+    if !fullscreen {
+        ui.window().set_fullscreen(false);
+        return Ok(());
+    }
+    // Wayland ignores a fullscreen request made before the surface maps. The
+    // exact map timing varies; apply at 50 ms and retry twice more (110/170 ms)
+    // so fullscreen is reliable without always paying the old 200 ms delay.
+    let weak = ui.as_weak();
+    slint::invoke_from_event_loop(move || {
+        fn apply_delayed(weak: slint::Weak<AppWindow>, delay_ms: u64, remaining: u32) {
+            slint::Timer::single_shot(std::time::Duration::from_millis(delay_ms), move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.window().set_fullscreen(true);
+                    if remaining > 1 {
+                        apply_delayed(weak, 60, remaining - 1);
+                    }
+                }
+            });
+        }
+        apply_delayed(weak, 50, 3);
+    })
+    .map_err(|error| DesktopError::Platform(error.to_string()))?;
+    Ok(())
+}
 
-    controller
-        .borrow_mut()
-        .render_and_update(&ui, Some("Ready".to_owned()));
-
+/// Wires all Slint callbacks once to a replaceable controller slot.
+pub(crate) fn wire_ui_callbacks(ui: &AppWindow, controller: Rc<RefCell<EditorController>>) {
     macro_rules! wire_ui {
         ($callback:ident, |$ui:ident $(, $arg:ident : $ty:ty)*| { $method:ident ( $($call:expr),* ) }) => {
             wire_ui!($callback, |$ui $(, $arg: $ty)*| $method($($call),*));
@@ -2566,6 +2681,12 @@ pub fn run_editor(
     wire_ui!(on_redo, |ui| handle_redo());
     wire_ui!(on_save, |ui| save_and_exit());
     wire_ui!(on_copy_image, |ui| copy_and_exit());
+    wire_ui!(
+        on_output_finished,
+        |ui, ok: bool, message: slint::SharedString, close: bool, mark_saved: bool| {
+            handle_output_finished(ok, message.as_str(), close, mark_saved)
+        }
+    );
     wire_ui!(on_close_requested, |ui| handle_close_button());
     wire_ui!(on_key_event, |ui,
                             key: slint::SharedString,
@@ -2652,23 +2773,31 @@ pub fn run_editor(
             controller.borrow_mut().request_close(&ui)
         }
     });
+}
 
-    // Show first so the winit window exists, then apply fullscreen mode.
-    ui.show()
-        .map_err(|error| DesktopError::Platform(error.to_string()))?;
-    let fullscreen = options.fullscreen;
-    let weak = ui.as_weak();
-    slint::invoke_from_event_loop(move || {
-        let weak = weak.clone();
-        slint::Timer::single_shot(std::time::Duration::from_millis(200), move || {
-            if let Some(ui) = weak.upgrade() {
-                ui.window().set_fullscreen(fullscreen);
-            }
-        });
-    })
-    .map_err(|error| DesktopError::Platform(error.to_string()))?;
-    ui.run()
-        .map_err(|error| DesktopError::Platform(error.to_string()))
+/// Creates the Slint editor window, wires callbacks, and runs a one-shot session.
+pub fn run_editor(
+    raster: RasterImage,
+    name: String,
+    options: &EditorOpenOptions,
+    settings: DesktopSettings,
+) -> Result<(), DesktopError> {
+    let ui = create_editor_ui()?;
+    configure_editor_ui(&ui, &name, options.output.as_deref(), &settings);
+    let controller = Rc::new(RefCell::new(EditorController::new(
+        raster, name, options, settings,
+    )));
+    controller
+        .borrow_mut()
+        .set_session_end(Box::new(|_outcome| {
+            let _ = slint::quit_event_loop();
+        }));
+    controller
+        .borrow_mut()
+        .render_and_update(&ui, Some("Ready".to_owned()));
+    wire_ui_callbacks(&ui, Rc::clone(&controller));
+    show_editor_window(&ui, options.fullscreen)?;
+    slint::run_event_loop_until_quit().map_err(|error| DesktopError::Platform(error.to_string()))
 }
 
 #[cfg(test)]

@@ -9,9 +9,8 @@ description = "Editor document model, annotations, crop, undo/redo, and rasteriz
 ab_glyph.workspace = true
 fontdb.workspace = true
 image.workspace = true
-imageproc.workspace = true
-lugsnap-domain.workspace = true
+lugsnap-core.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
-lugsnap-image.workspace = true
+lugsnap-io.workspace = true

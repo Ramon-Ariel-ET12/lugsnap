@@ -1,6 +1,6 @@
 # ADR 0004: Slint Desktop Editor UI
 
-- Status: Accepted (amended: real top-toolbar editor, themes, fullscreen; layout/controls superseded by ADRs 0009 and 0010)
+- Status: Accepted (amended: real top-toolbar editor, themes, fullscreen; layout/controls superseded by ADRs 0009 and 0010; renderer selection, async save, and fullscreen delay amended by ADR 0013)
 - Date: 2026-12-17
 
 ## Context

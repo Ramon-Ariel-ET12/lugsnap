@@ -1,0 +1,13 @@
+[package]
+name = "lugsnap-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Pure domain model, use cases, and port contracts for lugsnap"
+
+[dependencies]
+chrono.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

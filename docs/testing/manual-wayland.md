@@ -6,8 +6,9 @@ Use a real Wayland session with Tesseract + language data and `wl-clipboard` ins
 
 1. `cargo build --release --workspace --locked`.
 2. Run `lugsnap info --json`: verify session, protocol/output list, `tesseract`, `wl-copy`; `grim`/`slurp` absent.
-3. Run `./scripts/print.sh` (or `--windowed` for development): capture must finish before the editor appears; editor must not capture itself.
-4. Verify fullscreen behavior: app ID is `io.github.ramon-ariel-et12.lugsnap`. Real compositor fullscreen requires the compositor's fullscreen allowlist (for the author's Hyprland config, `APP_WHITELIST` in `arch-setup` `hypr/modules/fullscreen.lua`); without it the compositor may downgrade the request. Verify with `hyprctl clients` (`fullscreen: 2`) and a clean 1920×1080 capture.
+3. Run `./scripts/print.sh` (or `--windowed` for development): capture must finish before the editor appears; editor must not capture itself. Repeat twice to verify the warm per-user daemon (`$XDG_RUNTIME_DIR/lugsnap/editor.sock`, socket mode 0600, lock file, idle exit after 300 s) and verify `LUGSNAP_NO_DAEMON=1` still uses the direct spawn path.
+4. Verify fullscreen behavior: app ID is `io.github.ramon-ariel-et12.lugsnap`. Real compositor fullscreen requires the compositor's fullscreen allowlist (for the author's Hyprland config, `APP_WHITELIST` in `arch-setup` `hypr/modules/fullscreen.lua`); without it the compositor may downgrade the request. Verify with `hyprctl clients` (`fullscreen: 2`, 1920×1080) and a clean capture; the request is applied at ~50 ms with retries at ~110/170 ms if the surface mapped later.
+5. Save/copy: send `Ctrl+S` (or click Save) with an explicit `-o` path; the window hides immediately, PNG encoding/write runs on a worker, the CLI exits only after the file is written, and a forced save failure restores the window with an error. Repeat with `Ctrl+C` / Copy and inspect `wl-paste -t image/png`.
 
 ## OCR read-only text selection
 
@@ -32,11 +33,11 @@ Use an image containing multiple paragraphs and punctuation.
 - Shapes: dropdown lists Rectangle, Ellipse, Arrow, Line, Freehand; bottom Fill checkbox/Fill color only when fillable/enabled; style changes preserve default fill.
 - Text: inline click/type/outside commit/Escape cancel; bottom style controls live.
 - Save/Copy: default `<XDG Pictures>/Screenshoots` exact spelling, chronological configured filenames, collision `-001`, explicit `-o` override.
-- Shortcuts: verify physical `Ctrl+C`/`Ctrl+A` (virtual keyboard injection does not propagate Ctrl), tool keys, zoom keys, Fit, Save.
+- Shortcuts: verify physical or uinput `Ctrl+S`/`Ctrl+C`/`Ctrl+A` (plain `wtype` does not propagate Ctrl into the Slint client; a uinput virtual keyboard does), tool keys, zoom keys, Fit, Escape/cancel.
 
 ## Known environment limitations
 
-- Virtual keyboard tools (`wtype`, compositor send_shortcut) do not propagate Ctrl modifiers into the Slint client; physical keyboard check is required for Ctrl-modified shortcuts. Unit tests cover shortcut resolution and OCR Ctrl+A/C priority.
+- `wtype`/compositor send_shortcut do not propagate Ctrl modifiers into the Slint client; a uinput virtual keyboard (real modifier events) was used for live Ctrl+S save verification. Unit tests cover shortcut resolution and OCR Ctrl+A/C priority.
 - Headless CI has no live compositor, Tesseract, or `wl-copy`; those checks are manual/gated.
 - Host desktop shell panels can overlay non-fullscreen 1920×1080 screenshots; use 1280×800/windowed or clean fullscreen captures for evidence.
 - Physical multi-monitor capture remains mocked-test only unless hardware is available.

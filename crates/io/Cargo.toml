@@ -1,0 +1,17 @@
+[package]
+name = "lugsnap-io"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Configuration, image codecs, export paths, and process I/O for lugsnap"
+
+[dependencies]
+chrono.workspace = true
+image.workspace = true
+lugsnap-core.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

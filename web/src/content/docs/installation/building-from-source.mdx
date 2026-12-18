@@ -16,9 +16,16 @@ cargo build --release --workspace --locked
 This produces:
 
 - `target/release/lugsnap` — CLI and application workflow
-- `target/release/lugsnap-desktop` — Slint editor launched by the CLI with image bytes on stdin
+- `target/release/lugsnap-desktop` — Slint editor and persistent daemon launched by the CLI
 
 The CLI locates `lugsnap-desktop` beside the `lugsnap` binary or on `PATH`. For a development build, set `LUGSNAP_BIN=/path/to/lugsnap` when using `scripts/print.sh` or bind the absolute script path after building. `--version` on both binaries reports the workspace version (`0.0.1`).
+
+By default the CLI lazily starts/uses a per-user editor daemon over `$XDG_RUNTIME_DIR/lugsnap/editor.sock` (or `$LUGSNAP_EDITOR_SOCKET`) and exits it after 300 seconds idle; set `LUGSNAP_NO_DAEMON=1` to force spawning the editor directly. The packaged/default renderer is FemtoVG (GPU-accelerated Wayland). Systems without working EGL/OpenGL can build the software compatibility renderer explicitly:
+
+```bash
+cargo build --release --workspace --locked
+cargo build --release -p lugsnap-desktop --no-default-features --features renderer-software --locked
+```
 
 ## Verify the installation
 

@@ -9,16 +9,17 @@ description = "Slint screenshot editor for lugsnap"
 name = "lugsnap-desktop"
 path = "src/main.rs"
 
+[features]
+default = ["renderer-femtovg"]
+renderer-femtovg = ["slint/renderer-femtovg"]
+renderer-software = ["slint/renderer-software"]
+
 [dependencies]
 clap.workspace = true
-lugsnap-application.workspace = true
-lugsnap-clipboard.workspace = true
-lugsnap-config.workspace = true
-lugsnap-domain.workspace = true
+lugsnap-core.workspace = true
 lugsnap-editor.workspace = true
-lugsnap-export.workspace = true
-lugsnap-image.workspace = true
-lugsnap-ocr.workspace = true
+lugsnap-io.workspace = true
+lugsnap-platform.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 slint.workspace = true

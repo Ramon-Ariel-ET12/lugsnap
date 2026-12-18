@@ -30,6 +30,11 @@ Initial release with the following user-visible changes.
 
 ### Changed
 
+- Consolidated the workspace into four cohesive libraries (`lugsnap-core`, `lugsnap-io`, `lugsnap-platform`, `lugsnap-editor`) plus the CLI/desktop binaries while preserving pure domain/application and isolated editor boundaries; removed the CLI's Slint/editor dependency and merged micro-crates.
+- Added a lazy per-user persistent editor daemon (`lugsnap-desktop --daemon`) with versioned bounded Unix-socket IPC, 0700/0600 socket security, lock/stale-socket recovery, idle exit, and direct-spawn fallback; capture-to-editor transport now uses fast P6 PPM and converts to PNG once for export/clipboard.
+- Improved responsiveness: removed `imageproc` in favor of direct `ab_glyph` text rendering, replaced naive blur with an exact O(area) separable implementation, bounded rotated-privacy work, cached the drag base canvas, moved save/copy/OCR rendering-text-copy to worker threads, cached Tesseract language lists, shortened fullscreen-after-show delay to 50 ms with ~110/170 ms retries, and defaulted to the FemtoVG renderer with an opt-in software feature build.
+- Hardened reliability: external tools (OCR, clipboard, XDG lookup) have explicit timeouts that kill/reap children, explicit `-o` export writes atomically via temp+rename, capture rejects layouts/frames beyond editor pixel limits before allocation, and the direct launcher captures desktop stderr so `--json` errors stay structured.
+- Trimmed Arch package runtime dependencies to direct NEEDED libraries and added ignores for makepkg artifacts; `setup.sh --bin` now validates `curl`; added `scripts/build-release.sh` with path remapping for reproducible release binaries/archives.
 - OCR activation now scans the entire current screenshot immediately instead of requiring a drawn region first.
 - OCR selection now behaves like selecting text in a read-only editor instead of selecting independent graphic shapes.
 - `Ctrl+C` copies OCR text while OCR interaction is active; image copy remains available outside OCR.

@@ -1,8 +1,8 @@
 //! Rasterization primitives for editor annotations and privacy effects.
 
-use ab_glyph::{FontVec, PxScale};
-use image::{Rgba, RgbaImage};
-use lugsnap_domain::TextAlign;
+use ab_glyph::{Font, FontVec, GlyphId, OutlinedGlyph, PxScale, ScaleFont, point};
+use image::RgbaImage;
+use lugsnap_core::domain::TextAlign;
 
 use crate::document::{Annotation, AnnotationKind, Bounds, Point, PreviewShape, rotate_point};
 
@@ -217,7 +217,7 @@ fn composite_rotated(
     let y0 = (min_y.floor() as i32).max(0);
     let x1 = (max_x.ceil() as i32).min(width as i32);
     let y1 = (max_y.ceil() as i32).min(height as i32);
-    let mut pixels = target.clone();
+    let pixels: &mut [u8] = &mut *target;
     for y in y0..y1 {
         for x in x0..x1 {
             let dest = Point {
@@ -234,11 +234,9 @@ fn composite_rotated(
             if sample[3] == 0 {
                 continue;
             }
-            let target_pixels: &mut [u8] = &mut pixels;
-            blend_pixel(target_pixels, width, height, x, y, sample, 1.0);
+            blend_pixel(pixels, width, height, x, y, sample, 1.0);
         }
     }
-    *target = pixels;
 }
 
 fn sample_bilinear(image: &RgbaImage, u: f32, v: f32) -> [u8; 4] {
@@ -372,12 +370,77 @@ struct TextRender<'a> {
     box_width: f32,
 }
 
+fn layout_glyphs<F>(scale: PxScale, font: &FontVec, text: &str, mut on_glyph: F) -> (u32, u32)
+where
+    F: FnMut(&OutlinedGlyph),
+{
+    if text.is_empty() {
+        return (0, 0);
+    }
+    let scaled = font.as_scaled(scale);
+    let mut width = 0.0_f32;
+    let mut previous: Option<GlyphId> = None;
+    for character in text.chars() {
+        let glyph_id = scaled.glyph_id(character);
+        let glyph = glyph_id.with_scale_and_position(scale, point(width, scaled.ascent()));
+        width += scaled.h_advance(glyph_id);
+        if let Some(outlined) = scaled.outline_glyph(glyph) {
+            if let Some(previous) = previous {
+                width += scaled.kern(glyph_id, previous);
+            }
+            previous = Some(glyph_id);
+            on_glyph(&outlined);
+        }
+    }
+    let width = width.ceil().max(0.0);
+    let height = scaled.height().ceil().max(0.0);
+    (1 + width as u32, height as u32)
+}
+
+fn measure_text(scale: PxScale, font: &FontVec, text: &str) -> (u32, u32) {
+    layout_glyphs(scale, font, text, |_| {})
+}
+
+fn draw_text_line(
+    canvas: &mut RgbaImage,
+    color: [u8; 4],
+    x: i32,
+    y: i32,
+    scale: PxScale,
+    font: &FontVec,
+    text: &str,
+) {
+    let width = canvas.width();
+    let height = canvas.height();
+    layout_glyphs(scale, font, text, |glyph| {
+        let bounds = glyph.px_bounds();
+        let x_shift = x.saturating_add(bounds.min.x.round() as i32);
+        let y_shift = y.saturating_add(bounds.min.y.round() as i32);
+        let pixels: &mut [u8] = &mut *canvas;
+        glyph.draw(|gx, gy, coverage| {
+            let image_x = (gx as i32).saturating_add(x_shift);
+            let image_y = (gy as i32).saturating_add(y_shift);
+            if image_x >= 0 && image_y >= 0 && image_x < width as i32 && image_y < height as i32 {
+                blend_pixel(
+                    pixels,
+                    width,
+                    height,
+                    image_x,
+                    image_y,
+                    color,
+                    coverage.clamp(0.0, 1.0),
+                );
+            }
+        });
+    });
+}
+
 fn draw_text(canvas: &mut RgbaImage, render: TextRender<'_>, font: &FontVec) {
     let scale = PxScale::from(render.font_size);
     let line_height = (render.font_size * 1.25).ceil().max(1.0);
-    let [r, g, b, a] = render.color;
+    let color = render.color;
     for (index, line) in render.text.split('\n').enumerate() {
-        let (line_width, _) = imageproc::drawing::text_size(scale, font, line);
+        let (line_width, _) = measure_text(scale, font, line);
         let offset = match render.align {
             TextAlign::Left => 0.0,
             TextAlign::Center => ((render.box_width - line_width as f32) / 2.0).max(0.0),
@@ -385,18 +448,21 @@ fn draw_text(canvas: &mut RgbaImage, render: TextRender<'_>, font: &FontVec) {
         };
         let x = (render.position.x + offset).round() as i32;
         let y = (render.position.y + index as f32 * line_height).round() as i32;
-        imageproc::drawing::draw_text_mut(canvas, Rgba([r, g, b, a]), x, y, scale, font, line);
+        draw_text_line(canvas, color, x, y, scale, font, line);
     }
 }
 
 pub(crate) fn text_bounds(text: &str, font_size: f32, font: &FontVec) -> (u32, u32) {
+    if text.is_empty() {
+        return (0, 0);
+    }
     let scale = PxScale::from(font_size);
     let line_height = (font_size * 1.25).ceil().max(1.0) as u32;
     let mut width = 0u32;
     let mut lines = 0u32;
     for line in text.split('\n') {
         lines = lines.saturating_add(1);
-        let (line_width, _) = imageproc::drawing::text_size(scale, font, line);
+        let (line_width, _) = measure_text(scale, font, line);
         width = width.max(line_width);
     }
     (
@@ -451,9 +517,11 @@ pub(crate) fn apply_privacy_effect(
         AnnotationKind::Blur { .. } => {
             let radius = strength.round().clamp(1.0, 64.0) as u32;
             if rotated {
-                let mut effect = canvas.clone();
-                apply_blur(&mut effect, x0, y0, x1, y1, radius);
-                blend_rotated_privacy(canvas, &effect, bounds, annotation.rotation, region);
+                let mut effect = copy_region(canvas, x0, y0, x1, y1);
+                let effect_width = effect.width();
+                let effect_height = effect.height();
+                apply_blur(&mut effect, 0, 0, effect_width, effect_height, radius);
+                blend_rotated_privacy(canvas, &effect, bounds, annotation.rotation, x0, y0);
             } else {
                 apply_blur(canvas, x0, y0, x1, y1, radius);
             }
@@ -461,9 +529,11 @@ pub(crate) fn apply_privacy_effect(
         AnnotationKind::Pixelate { .. } => {
             let block = strength.round().clamp(2.0, 128.0) as u32;
             if rotated {
-                let mut effect = canvas.clone();
-                apply_pixelate(&mut effect, x0, y0, x1, y1, block);
-                blend_rotated_privacy(canvas, &effect, bounds, annotation.rotation, region);
+                let mut effect = copy_region(canvas, x0, y0, x1, y1);
+                let effect_width = effect.width();
+                let effect_height = effect.height();
+                apply_pixelate(&mut effect, 0, 0, effect_width, effect_height, block);
+                blend_rotated_privacy(canvas, &effect, bounds, annotation.rotation, x0, y0);
             } else {
                 apply_pixelate(canvas, x0, y0, x1, y1, block);
             }
@@ -512,20 +582,35 @@ fn rotated_bounds_aabb(bounds: Bounds, rotation: f32) -> Bounds {
     }
 }
 
+fn copy_region(canvas: &RgbaImage, x0: u32, y0: u32, x1: u32, y1: u32) -> RgbaImage {
+    let width = x1 - x0;
+    let height = y1 - y0;
+    let mut effect = RgbaImage::new(width, height);
+    let row_bytes = (width * 4) as usize;
+    let canvas_width = canvas.width();
+    let source = canvas.as_raw();
+    let effect_pixels: &mut [u8] = effect.as_mut();
+    for row in 0..height {
+        let start = (((y0 + row) * canvas_width + x0) * 4) as usize;
+        let dest = (row * width * 4) as usize;
+        effect_pixels[dest..dest + row_bytes].copy_from_slice(&source[start..start + row_bytes]);
+    }
+    effect
+}
+
 fn blend_rotated_privacy(
     target: &mut RgbaImage,
     effect: &RgbaImage,
     bounds: Bounds,
     rotation: f32,
-    region: Bounds,
+    x0: u32,
+    y0: u32,
 ) {
     let center = bounds.center();
     let width = target.width();
-    let height = target.height();
-    let x0 = region.x.floor().clamp(0.0, width as f32) as u32;
-    let y0 = region.y.floor().clamp(0.0, height as f32) as u32;
-    let x1 = region.right().ceil().clamp(0.0, width as f32) as u32;
-    let y1 = region.bottom().ceil().clamp(0.0, height as f32) as u32;
+    let effect_width = effect.width();
+    let x1 = x0 + effect.width();
+    let y1 = y0 + effect.height();
     let pixels: &mut [u8] = &mut *target;
     let effect_pixels = effect.as_raw();
     for y in y0..y1 {
@@ -544,8 +629,9 @@ fn blend_rotated_privacy(
                 continue;
             }
             let index = ((y * width + x) * 4) as usize;
+            let effect_index = (((y - y0) * effect_width + (x - x0)) * 4) as usize;
             for channel in 0..4 {
-                let source = f32::from(effect_pixels[index + channel]);
+                let source = f32::from(effect_pixels[effect_index + channel]);
                 let dest = f32::from(pixels[index + channel]);
                 pixels[index + channel] = (dest + (source - dest) * coverage)
                     .round()
@@ -608,40 +694,70 @@ fn apply_blur(canvas: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1: u32, radius
     }
 
     let mut horizontal = vec![0u8; region.len()];
-    let radius_i = radius as i64;
-    let window = (radius_i * 2 + 1) as u32;
+    let radius_i = i64::from(radius);
+    let window = radius * 2 + 1;
+
     for row in 0..region_height {
         let row_start = row * region_width * 4;
-        for x in 0..region_width {
-            let mut sum = [0u32; 4];
-            for offset in -radius_i..=radius_i {
-                let sx = (x as i64 + offset).clamp(0, region_width as i64 - 1) as usize;
-                let index = row_start + sx * 4;
-                for channel in 0..4 {
-                    sum[channel] += u32::from(region[index + channel]);
-                }
+        let last_x = region_width as i64 - 1;
+        let mut sum = [0u32; 4];
+        for offset in -radius_i..=radius_i {
+            let sx = offset.clamp(0, last_x) as usize;
+            let index = row_start + sx * 4;
+            for channel in 0..4 {
+                sum[channel] += u32::from(region[index + channel]);
             }
+        }
+        for x in 0..region_width {
             let dest = row_start + x * 4;
             for channel in 0..4 {
                 horizontal[dest + channel] = (sum[channel] / window) as u8;
             }
+            if x + 1 < region_width {
+                let remove_offset = x as i64 - radius_i;
+                let add_offset = x as i64 + radius_i + 1;
+                let remove_index = row_start + (remove_offset.clamp(0, last_x) as usize) * 4;
+                let add_index = row_start + (add_offset.clamp(0, last_x) as usize) * 4;
+                for channel in 0..4 {
+                    sum[channel] -= u32::from(region[remove_index + channel]);
+                    sum[channel] += u32::from(region[add_index + channel]);
+                }
+            }
         }
     }
 
-    for y in 0..region_height {
-        for x in 0..region_width {
-            let mut sum = [0u32; 4];
-            for offset in -radius_i..=radius_i {
-                let sy = (y as i64 + offset).clamp(0, region_height as i64 - 1) as usize;
-                let index = (sy * region_width + x) * 4;
-                for channel in 0..4 {
-                    sum[channel] += u32::from(horizontal[index + channel]);
-                }
+    let last_y = region_height as i64 - 1;
+    let mut sums = vec![[0u32; 4]; region_width];
+    for offset in -radius_i..=radius_i {
+        let sy = offset.clamp(0, last_y) as usize;
+        let row_start = sy * region_width * 4;
+        for (x, sum) in sums.iter_mut().enumerate() {
+            let index = row_start + x * 4;
+            for channel in 0..4 {
+                sum[channel] += u32::from(horizontal[index + channel]);
             }
-            let dest_row_abs = y0 as usize + y;
+        }
+    }
+    for y in 0..region_height {
+        let dest_row_abs = y0 as usize + y;
+        for (x, sum) in sums.iter().enumerate() {
             let dest_index = (dest_row_abs * width as usize + (x0 as usize + x)) * 4;
             for channel in 0..4 {
                 pixels[dest_index + channel] = (sum[channel] / window) as u8;
+            }
+        }
+        if y + 1 < region_height {
+            let remove_offset = y as i64 - radius_i;
+            let add_offset = y as i64 + radius_i + 1;
+            let remove_row = (remove_offset.clamp(0, last_y) as usize) * region_width * 4;
+            let add_row = (add_offset.clamp(0, last_y) as usize) * region_width * 4;
+            for (x, sum) in sums.iter_mut().enumerate() {
+                let remove_index = remove_row + x * 4;
+                let add_index = add_row + x * 4;
+                for channel in 0..4 {
+                    sum[channel] -= u32::from(horizontal[remove_index + channel]);
+                    sum[channel] += u32::from(horizontal[add_index + channel]);
+                }
             }
         }
     }
@@ -906,4 +1022,216 @@ fn blend_pixel(
         pixels[index + channel] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
     }
     pixels[index + 3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::Rgba;
+
+    fn test_font() -> FontVec {
+        const CANDIDATES: &[&str] = &[
+            "/usr/share/fonts/TTF/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        ];
+        let path = CANDIDATES
+            .iter()
+            .find(|candidate| std::path::Path::new(candidate).is_file())
+            .unwrap_or_else(|| panic!("DejaVuSans.ttf not found; checked {CANDIDATES:?}"));
+        let bytes = std::fs::read(path)
+            .unwrap_or_else(|error| panic!("failed to read font {path}: {error}"));
+        FontVec::try_from_vec(bytes)
+            .unwrap_or_else(|error| panic!("failed to parse font {path}: {error}"))
+    }
+
+    #[test]
+    fn empty_text_has_zero_metrics() {
+        let font = test_font();
+        assert_eq!(text_bounds("", 28.0, &font), (0, 0));
+        assert_eq!(measure_text(PxScale::from(28.0), &font, ""), (0, 0));
+        assert_eq!(text_bounds("A", 28.0, &font).1, 35);
+        assert_eq!(text_bounds("A\nB", 28.0, &font).1, 70);
+    }
+
+    #[test]
+    fn multiline_text_alignment_draws_in_expected_columns() {
+        let font = test_font();
+        let render_for = |align: TextAlign| -> RgbaImage {
+            let mut canvas = RgbaImage::from_pixel(220, 90, Rgba([0, 0, 0, 255]));
+            draw_text(
+                &mut canvas,
+                TextRender {
+                    text: "Hi\nThere",
+                    position: Point { x: 10.0, y: 5.0 },
+                    font_size: 28.0,
+                    color: [255, 255, 255, 255],
+                    align,
+                    box_width: 200.0,
+                },
+                &font,
+            );
+            canvas
+        };
+        let left = render_for(TextAlign::Left);
+        let center = render_for(TextAlign::Center);
+        let right = render_for(TextAlign::Right);
+        let min_x = |image: &RgbaImage| {
+            image
+                .enumerate_pixels()
+                .filter(|(_, _, pixel)| pixel[0] > 0)
+                .map(|(x, _, _)| x)
+                .min()
+        };
+        let left_x = min_x(&left).expect("left ink");
+        let center_x = min_x(&center).expect("center ink");
+        let right_x = min_x(&right).expect("right ink");
+        assert!(
+            left_x < center_x && center_x < right_x,
+            "{left_x} {center_x} {right_x}"
+        );
+        let has_ink = |image: &RgbaImage, y0: u32, y1: u32| {
+            image
+                .enumerate_pixels()
+                .any(|(_, y, pixel)| y >= y0 && y < y1 && pixel[0] > 10)
+        };
+        assert!(has_ink(&left, 0, 40), "first line rendered");
+        assert!(has_ink(&left, 40, 90), "second line rendered");
+    }
+
+    #[test]
+    fn non_ascii_cjk_and_missing_glyphs_do_not_panic() {
+        let font = test_font();
+        for text in ["café", "你好世界", "🙂", "A\u{200b}B"] {
+            let (width, height) = text_bounds(text, 24.0, &font);
+            assert!(width >= 1 && height >= 1, "{text:?}");
+            let mut canvas = RgbaImage::from_pixel(40, 40, Rgba([0, 0, 0, 255]));
+            draw_text(
+                &mut canvas,
+                TextRender {
+                    text,
+                    position: Point { x: 2.0, y: 2.0 },
+                    font_size: 24.0,
+                    color: [255, 255, 255, 255],
+                    align: TextAlign::Left,
+                    box_width: 36.0,
+                },
+                &font,
+            );
+        }
+    }
+
+    #[test]
+    fn text_rendering_blends_antialiased_pixels() {
+        let font = test_font();
+        let mut canvas = RgbaImage::from_pixel(160, 70, Rgba([0, 0, 0, 255]));
+        draw_text(
+            &mut canvas,
+            TextRender {
+                text: "Hello",
+                position: Point { x: 4.0, y: 4.0 },
+                font_size: 32.0,
+                color: [255, 255, 255, 255],
+                align: TextAlign::Left,
+                box_width: 150.0,
+            },
+            &font,
+        );
+        let ink_count = canvas
+            .pixels()
+            .filter(|pixel| pixel[0] > 0 || pixel[1] > 0 || pixel[2] > 0)
+            .count();
+        assert!(ink_count > 20, "expected rendered glyph pixels");
+        assert!(canvas.pixels().all(|pixel| pixel[3] == 255));
+        assert!(
+            canvas.pixels().any(|pixel| pixel[0] > 0 && pixel[0] < 255),
+            "expected antialiased edge coverage"
+        );
+    }
+
+    fn naive_blur(canvas: &mut RgbaImage, x0: u32, y0: u32, x1: u32, y1: u32, radius: u32) {
+        let width = canvas.width();
+        let region_width = (x1 - x0) as usize;
+        let region_height = (y1 - y0) as usize;
+        let mut region = vec![0u8; region_width * region_height * 4];
+        let pixels: &mut [u8] = &mut *canvas;
+        for row in 0..region_height {
+            let source_start = (((y0 as usize + row) * width as usize) + x0 as usize) * 4;
+            let dest_start = row * region_width * 4;
+            region[dest_start..dest_start + region_width * 4]
+                .copy_from_slice(&pixels[source_start..source_start + region_width * 4]);
+        }
+        let mut horizontal = vec![0u8; region.len()];
+        let radius_i = radius as i64;
+        let window = (radius_i * 2 + 1) as u32;
+        for row in 0..region_height {
+            let row_start = row * region_width * 4;
+            for x in 0..region_width {
+                let mut sum = [0u32; 4];
+                for offset in -radius_i..=radius_i {
+                    let sx = (x as i64 + offset).clamp(0, region_width as i64 - 1) as usize;
+                    let index = row_start + sx * 4;
+                    for channel in 0..4 {
+                        sum[channel] += u32::from(region[index + channel]);
+                    }
+                }
+                let dest = row_start + x * 4;
+                for channel in 0..4 {
+                    horizontal[dest + channel] = (sum[channel] / window) as u8;
+                }
+            }
+        }
+        for y in 0..region_height {
+            for x in 0..region_width {
+                let mut sum = [0u32; 4];
+                for offset in -radius_i..=radius_i {
+                    let sy = (y as i64 + offset).clamp(0, region_height as i64 - 1) as usize;
+                    let index = (sy * region_width + x) * 4;
+                    for channel in 0..4 {
+                        sum[channel] += u32::from(horizontal[index + channel]);
+                    }
+                }
+                let dest_row_abs = y0 as usize + y;
+                let dest_index = (dest_row_abs * width as usize + (x0 as usize + x)) * 4;
+                for channel in 0..4 {
+                    pixels[dest_index + channel] = (sum[channel] / window) as u8;
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn separable_blur_matches_naive_reference_exactly() {
+        let cases = [
+            (1u32, 1u32, 0u32, 0u32, 1u32, 1u32),
+            (13, 9, 0, 0, 13, 9),
+            (19, 14, 3, 2, 17, 11),
+            (29, 7, 0, 0, 29, 7),
+        ];
+        for (width, height, x0, y0, x1, y1) in cases {
+            let mut original = RgbaImage::new(width, height);
+            for y in 0..height {
+                for x in 0..width {
+                    let pixel = [
+                        ((x * 37 + y * 17) % 256) as u8,
+                        ((x * 11 + y * 53 + 7) % 256) as u8,
+                        ((x * 97 + y * 3 + 19) % 256) as u8,
+                        40 + ((x + y) * 29 % 216) as u8,
+                    ];
+                    original.put_pixel(x, y, Rgba(pixel));
+                }
+            }
+            for radius in 1..=64 {
+                let mut expected = original.clone();
+                naive_blur(&mut expected, x0, y0, x1, y1, radius);
+                let mut actual = original.clone();
+                apply_blur(&mut actual, x0, y0, x1, y1, radius);
+                assert_eq!(
+                    actual.as_raw(),
+                    expected.as_raw(),
+                    "mismatch for size {width}x{height}, region {x0},{y0}-{x1},{y1}, radius {radius}"
+                );
+            }
+        }
+    }
 }

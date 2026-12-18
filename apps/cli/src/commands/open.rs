@@ -1,8 +1,8 @@
 use std::path::Path;
 
-use lugsnap_application::{EditorOpenResult, EditorOpenService};
-use lugsnap_editor_launcher::DesktopEditorLauncher;
-use lugsnap_image::{FileImageInput, StdinImageInput};
+use lugsnap_core::application::{EditorOpenResult, EditorOpenService};
+use lugsnap_io::image::{FileImageInput, StdinImageInput};
+use lugsnap_platform::launcher::DesktopEditorLauncher;
 use serde::Serialize;
 use tracing::debug;
 
@@ -23,7 +23,7 @@ struct OpenOutput {
 
 /// Executes `lugsnap open IMAGE`.
 pub fn run(args: OpenArgs, json: bool) -> Result<(), CliError> {
-    let loaded = lugsnap_config::load().map_err(CliError::from_config)?;
+    let loaded = lugsnap_io::config::load().map_err(CliError::from_config)?;
     let options = resolve_editor_options(
         &loaded.config,
         EditorOverrides {

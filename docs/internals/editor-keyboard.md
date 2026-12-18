@@ -2,7 +2,7 @@
 
 ## Shortcut dispatch
 
-`crates/domain/src/shortcuts.rs` parses configurable chords and rejects conflicts. `apps/desktop/src/settings.rs` builds the effective map from config `[editor.shortcuts]`. Slint forwards key events to the controller (`handle_key`), which resolves configured chords after modal/popup/keyboard-capture handling.
+`crates/core/src/domain/shortcuts.rs` parses configurable chords and rejects conflicts. `apps/desktop/src/settings.rs` builds the effective map from config `[editor.shortcuts]`. Slint forwards key events to the controller (`handle_key`), which resolves configured chords after modal/popup/keyboard-capture handling.
 
 Default shortcuts:
 

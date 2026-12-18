@@ -1,6 +1,6 @@
 # Domain model
 
-`crates/domain` defines the shared vocabulary. It is independent of Slint, processes, filesystem paths, and serialization.
+`crates/core/src/domain` defines the shared vocabulary. It is independent of Slint, processes, filesystem paths, and serialization.
 
 ## Geometry and images
 
@@ -47,7 +47,7 @@ The desktop layer flattens `OcrDocument` into a logical `OcrTextLayout` of glyph
 
 ## File naming
 
-`crates/domain/src/files.rs` defines:
+`crates/core/src/domain/files.rs` defines:
 
 - `FilenamePattern` — validates chrono strftime syntax, rejects path separators, traversal, control characters, and unsafe renders; default `%Y-%m-%d-%H-%M-%S`.
 - `FileExtension` — ASCII alphanumeric up to 16 bytes; default `png`; lugsnap writes PNG data under the configured extension.
@@ -55,4 +55,4 @@ The desktop layer flattens `OcrDocument` into a logical `OcrTextLayout` of glyph
 
 ## Error vocabulary
 
-Application and adapter error enums (`CaptureError`, `OcrError`, `ExportError`, `ImageError`, `ClipboardError`, `ToolError`, etc.) live in `crates/application/src/error.rs`; process errors live in `crates/process` and configuration validation errors in `crates/config/src/lib.rs`. CLI mapping is documented in [Error handling](../internals/error-handling.md).
+Application and adapter error enums (`CaptureError`, `OcrError`, `ExportError`, `ImageError`, `ClipboardError`, `ToolError`, etc.) live in `crates/core/src/application/error.rs`; process errors live in `crates/io/src/process.rs` and configuration validation errors in `crates/io/src/config.rs`. CLI mapping is documented in [Error handling](../internals/error-handling.md).

@@ -3,7 +3,7 @@
 //! The controller keeps at most one [`TextEditingState`] while the inline text
 //! editor is open. The document is not modified until the draft is committed.
 
-use lugsnap_domain::TextAlign;
+use lugsnap_core::domain::TextAlign;
 use lugsnap_editor::{AnnotationStyle, Point};
 
 const MIN_FONT_SIZE: f32 = 8.0;

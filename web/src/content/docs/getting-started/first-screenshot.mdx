@@ -11,7 +11,7 @@ Run the helper script from a terminal first to verify the setup:
 ./scripts/print.sh
 ```
 
-The script resolves the release/debug binary or `$LUGSNAP_BIN`, captures the desktop through Wayland, and launches the editor with PNG bytes over stdin. Arch packages install the same helper at `/usr/share/lugsnap/scripts/print.sh` (with `lugsnap` and `lugsnap-desktop` in `/usr/bin`).
+The script resolves the release/debug binary or `$LUGSNAP_BIN`, captures the desktop through Wayland, and opens the editor via the per-user warm editor daemon (falling back to a direct editor process if unavailable). Arch packages install the same helper at `/usr/share/lugsnap/scripts/print.sh` (with `lugsnap` and `lugsnap-desktop` in `/usr/bin`).
 
 Bind it to Print in your compositor:
 

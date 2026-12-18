@@ -15,6 +15,12 @@ description: Resolve common capture, fullscreen, clipboard, OCR, and configurati
 - lugsnap requests compositor fullscreen for app ID `io.github.ramon-ariel-et12.lugsnap`.
 - Some configurations (for example Hyprland with a fullscreen allowlist) downgrade fullscreen unless the app ID is allowlisted. Add it to your compositor policy or use `--windowed` explicitly.
 
+## Editor daemon or startup issues
+
+- The CLI normally reuses a warm per-user daemon at `$XDG_RUNTIME_DIR/lugsnap/editor.sock` (override `LUGSNAP_EDITOR_SOCKET`; socket mode `0600`, directory `0700`). The daemon exits after 300 seconds idle; stale sockets are recovered automatically on the next start.
+- Set `LUGSNAP_NO_DAEMON=1` to bypass the daemon and spawn `lugsnap-desktop` directly. This is useful for debugging or environments without a usable runtime directory.
+- A second request while an editor session is already open is rejected as busy; close the current editor before capturing again.
+
 ## Clipboard copy fails
 
 - Install `wl-clipboard` (`wl-copy` on `PATH`). Copy errors appear in the status strip and keep the editor open.

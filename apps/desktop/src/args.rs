@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use clap::{ArgGroup, Parser};
-use lugsnap_domain::EditorTool;
+use lugsnap_core::domain::EditorTool;
 
 /// Parsed command-line options for the desktop editor.
 #[derive(Debug, Parser, PartialEq, Eq)]
@@ -12,7 +12,7 @@ use lugsnap_domain::EditorTool;
     group(
         ArgGroup::new("image_source")
             .required(true)
-            .args(["input", "image"])
+            .args(["input", "image", "daemon"])
     )
 )]
 pub struct Args {
@@ -43,6 +43,23 @@ pub struct Args {
     /// Initial editing tool (overrides editor.default_tool)
     #[arg(long, value_name = "TOOL", value_parser = parse_tool)]
     pub initial_tool: Option<EditorTool>,
+
+    /// Run as a persistent per-user editor daemon on a Unix socket
+    #[arg(long, conflicts_with_all = ["name", "output", "fullscreen", "windowed", "initial_tool"])]
+    pub daemon: bool,
+
+    /// Override the daemon Unix socket path
+    #[arg(long, value_name = "PATH", requires = "daemon")]
+    pub socket: Option<PathBuf>,
+
+    /// Exit daemon after this many idle seconds (0 disables idle exit)
+    #[arg(
+        long,
+        value_name = "SECONDS",
+        default_value_t = 300,
+        requires = "daemon"
+    )]
+    pub idle_timeout: u64,
 }
 
 impl Args {
@@ -66,7 +83,7 @@ impl Args {
 fn parse_tool(value: &str) -> Result<EditorTool, String> {
     value
         .parse()
-        .map_err(|error: lugsnap_domain::EditorOptionError| error.to_string())
+        .map_err(|error: lugsnap_core::domain::EditorOptionError| error.to_string())
 }
 
 #[cfg(test)]
@@ -116,6 +133,10 @@ mod tests {
     fn requires_exactly_one_image_source() {
         assert!(Args::try_parse_from(["lugsnap-desktop"]).is_err());
         assert!(Args::try_parse_from(["lugsnap-desktop", "a.png", "--input", "b.png"]).is_err());
+        assert!(Args::try_parse_from(["lugsnap-desktop", "a.png", "--daemon"]).is_err());
+        let daemon = parse(&["lugsnap-desktop", "--daemon"]);
+        assert!(daemon.daemon);
+        assert_eq!(daemon.idle_timeout, 300);
     }
 
     #[test]

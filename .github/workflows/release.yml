@@ -86,8 +86,8 @@ jobs:
 
       - name: Validate scripts
         run: |
-          bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh
-          shellcheck scripts/print.sh scripts/setup.sh scripts/package-release.sh
+          bash -n scripts/print.sh scripts/setup.sh scripts/package-release.sh scripts/build-release.sh
+          shellcheck scripts/print.sh scripts/setup.sh scripts/package-release.sh scripts/build-release.sh
 
       - name: Check formatting
         run: cargo fmt --all -- --check
@@ -102,7 +102,7 @@ jobs:
         run: cargo test --workspace --all-targets --locked
 
       - name: Build release binaries
-        run: cargo build --workspace --release --locked
+        run: scripts/build-release.sh
 
       - name: Validate startup and version reporting
         env:

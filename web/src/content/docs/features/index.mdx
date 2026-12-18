@@ -9,7 +9,7 @@ Only implemented functionality is listed here.
 
 - Native Wayland capture via `ext-image-copy-capture-v1` (preferred) and `zwlr-screencopy-v1` fallback; no `grim`/`slurp`.
 - All-output logical-layout composition including mixed/fractional scale, rotation, negative coordinates, and gap filling; single-output capture by `--monitor`/config.
-- Cursor painting (`include_cursor`), capture timeout, capture finishes before editor launch, PNG over stdin (no temp files).
+- Cursor painting (`include_cursor`), capture timeout, capture finishes before editor launch, fast internal image transport to the warm editor daemon (direct stdin fallback, no temp files).
 - `capture --no-edit` save/copy without opening the editor.
 
 ## Fullscreen editor

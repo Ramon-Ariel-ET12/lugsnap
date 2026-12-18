@@ -1,6 +1,6 @@
 //! JSON payload used to move OCR results from a worker thread back to Slint.
 
-use lugsnap_domain::{
+use lugsnap_core::domain::{
     Confidence, OcrBlock, OcrChar, OcrDocument, OcrLanguage, OcrLine, OcrWord, Rect,
 };
 use serde::{Deserialize, Serialize};

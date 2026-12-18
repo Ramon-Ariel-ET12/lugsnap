@@ -659,6 +659,7 @@ export component AppWindow inherits Window {
     callback redo();
     callback save();
     callback copy-image();
+    callback output-finished(ok: bool, message: string, close: bool, mark-saved: bool);
     callback close-requested();
     callback key-event(key: string, control: bool, shift: bool, alt: bool);
     callback confirm-save();

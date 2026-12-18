@@ -3,7 +3,7 @@
 //! OCR region coordinates are image/composition pixels, independent from the
 //! document's Crop tool state.
 
-use lugsnap_domain::{RasterImage, Rect};
+use lugsnap_core::domain::{RasterImage, Rect};
 use lugsnap_editor::{Bounds, Point, ViewportState};
 
 use crate::preview::CanvasMapping;

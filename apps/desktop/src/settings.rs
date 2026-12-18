@@ -2,10 +2,10 @@
 
 use std::path::PathBuf;
 
-use lugsnap_config::{Config, ConfigError};
-use lugsnap_domain::{
+use lugsnap_core::domain::{
     EditorTool, FileNaming, OcrLanguage, ThemePreference, shortcuts::ShortcutMap,
 };
+use lugsnap_io::config::{Config, ConfigError};
 
 /// Runtime editor settings loaded from config.
 #[derive(Debug, Clone)]
@@ -37,7 +37,7 @@ pub struct DesktopSettings {
 impl DesktopSettings {
     /// Loads and validates settings from the default XDG config path.
     pub fn load() -> Result<Self, String> {
-        let config = match lugsnap_config::load() {
+        let config = match lugsnap_io::config::load() {
             Ok(loaded) => loaded.config,
             Err(ConfigError::NoConfigDirectory) => Config::default(),
             Err(error) => return Err(error.to_string()),

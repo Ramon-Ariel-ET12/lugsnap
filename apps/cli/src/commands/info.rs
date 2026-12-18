@@ -1,5 +1,5 @@
-use lugsnap_capture::{CaptureProbe, OutputSummary, WaylandCapture};
-use lugsnap_platform_wayland::{WaylandSession, find_program};
+use lugsnap_platform::capture::{CaptureProbe, OutputSummary, WaylandCapture};
+use lugsnap_platform::wayland::{WaylandSession, find_program};
 use serde::Serialize;
 
 use crate::error::CliError;
@@ -142,7 +142,7 @@ pub fn run(json: bool) -> Result<(), CliError> {
         }
     };
 
-    let config = match lugsnap_config::load() {
+    let config = match lugsnap_io::config::load() {
         Ok(loaded) => ConfigDto {
             path: Some(loaded.path.to_string_lossy().into_owned()),
             exists: loaded.exists,

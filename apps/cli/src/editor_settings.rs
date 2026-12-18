@@ -1,5 +1,5 @@
-use lugsnap_application::EditorOpenOptions;
-use lugsnap_domain::EditorTool;
+use lugsnap_core::application::EditorOpenOptions;
+use lugsnap_core::domain::EditorTool;
 
 use crate::error::CliError;
 
@@ -18,7 +18,7 @@ pub struct EditorOverrides<'a> {
 
 /// Loads editor settings from config and applies CLI overrides.
 pub fn resolve_editor_options(
-    config: &lugsnap_config::Config,
+    config: &lugsnap_io::config::Config,
     overrides: EditorOverrides<'_>,
 ) -> Result<EditorOpenOptions, CliError> {
     let editor = &config.editor;

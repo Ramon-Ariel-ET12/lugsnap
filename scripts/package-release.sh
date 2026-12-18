@@ -5,6 +5,9 @@
 # Usage: scripts/package-release.sh <version> <output-dir>
 set -Eeuo pipefail
 
+umask 022
+export LC_ALL=C
+
 if [[ $# -ne 2 ]]; then
   echo "usage: ${0##*/} <version> <output-dir>" >&2
   exit 2
@@ -58,7 +61,7 @@ asset_name="lugsnap-${version}-x86_64-unknown-linux-gnu"
 stage="$(mktemp -d)"
 trap 'rm -rf -- "$stage"' EXIT
 root="$stage/$asset_name"
-mkdir -p "$root"
+install -d -m 0755 "$root"
 
 install -Dm755 "$cli" "$root/lugsnap"
 install -Dm755 "$desktop" "$root/lugsnap-desktop"
@@ -72,7 +75,7 @@ else
   echo "warning: LICENSE not found; this archive must not be published until a license is selected" >&2
 fi
 
-mkdir -p "$output_dir"
+install -d -m 0755 "$output_dir"
 output_dir="$(cd -- "$output_dir" && pwd)"
 archive="$output_dir/${asset_name}.tar.gz"
 

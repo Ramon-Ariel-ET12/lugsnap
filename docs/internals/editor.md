@@ -8,9 +8,9 @@ The editor core lives in `crates/editor`. `EditorDocument` owns immutable source
 - **Annotations** — rectangles, ellipses, arrows, lines, freehand paths, text boxes, blur, and pixelate regions. Each has source-space geometry/bounds, style, kind, optional text, and normalized rotation in radians around its bounds center.
 - **Crop** — source-space `Bounds`, optional aspect ratio, and overlay state. Immediate crop commits on pointer release (or preset/Reset) as one history entry; no Apply button exists. Switching tools preserves the crop; returning to Crop shows the full source with the crop overlay.
 - **History** — up to 64 undo/redo steps storing lightweight document snapshots and shared source storage. Each pointer gesture commits at most one step on release. Escape/cancel drops transient state without history.
-- **Dirty state** — set by edits, cleared on save/copy/exit.
+- **Dirty state** — set by edits, cleared on save; copying and closing/discarding exit without marking unsaved edits as saved.
 
-Key APIs in `crates/editor/src/document.rs`:
+Key APIs in `crates/editor/src/document.rs` (plus `ocr_snapshot()` for worker-thread OCR rendering):
 
 - `EditorDocument::{new, tool, set_tool, render, render_view, render_for_ocr, source_revision}`
 - `EditorDocument::{pointer_down, pointer_move, pointer_up, cancel_drag, interaction_kind, is_dragging, drag_changes_rendering}`
@@ -24,11 +24,13 @@ Key APIs in `crates/editor/src/document.rs`:
 
 1. Crop the immutable source to active crop bounds.
 2. Apply privacy effects (`Blur`, `Pixelate`) to actual pixels. Rotated privacy regions mask the effect to the rotated rectangle.
-3. Draw regular annotations (shapes, arrows/lines, freehand, text) translated into crop coordinates and clipped to the canvas. Rotated annotations render to a padded temporary layer and are composited with bilinear rotation around their center.
+3. Draw regular annotations (shapes, arrows/lines, freehand, text) translated into crop coordinates and clipped to the canvas. Text is rasterized directly with `ab_glyph` (preserving glyph layout/kern/alignment). Rotated annotations render to a padded temporary layer and composite with bilinear rotation around their center without cloning the whole target canvas.
 
-`render_view(skip)` renders the editing view: full source while Crop is active (with overlay), otherwise cropped composition. During move/resize/rotate drags, the live annotation from transient drag state replaces the committed one so pixels update on every pointer move. `skip` hides an annotation being edited inline.
+Privacy effects use an exact separable sliding-window box blur (`O(area)` instead of `O(area × radius)`), with a pixel-exact test against a naive reference; rotated privacy effects operate on a bounded copied AABB region instead of cloning the whole image.
 
-`render_for_ocr()` returns the cropped composition with privacy effects only—ordinary annotations are excluded from OCR input.
+`render_view(skip)` renders the editing view: full source while Crop is active (with overlay), otherwise cropped composition. During move/resize/rotate drags, the live annotation from transient drag state replaces the committed one so pixels update on every pointer move. A `RenderCache` stores the composed base canvas excluding the dragged annotation for the active drag; each move draws only the live annotation and invalidates on commit/cancel/undo/crop/style changes. Cached and uncached renders are asserted pixel-identical in tests. `skip` hides an annotation being edited inline.
+
+`render_for_ocr()` returns the cropped composition with privacy effects only—ordinary annotations are excluded from OCR input. `ocr_snapshot()` captures the sendable source/crop/privacy snapshot so the desktop controller renders/handles OCR input on a worker thread instead of blocking the UI.
 
 `source_revision` increments only when pixels fed to OCR change (crop/privacy edits); ordinary annotations, zoom, and pan leave it unchanged.
 

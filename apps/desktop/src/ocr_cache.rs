@@ -4,7 +4,7 @@
 //! Viewport zoom/pan and ordinary annotation edits do not change the source
 //! revision, so cached results remain valid across those changes.
 
-use lugsnap_domain::{OcrDocument, Rect};
+use lugsnap_core::domain::{OcrDocument, Rect};
 
 /// Cached OCR document paired with the source revision and region that produced it.
 #[derive(Debug, Default)]
@@ -68,7 +68,7 @@ impl OcrCache {
 
 #[cfg(test)]
 mod tests {
-    use lugsnap_domain::{OcrDocument, OcrLanguage, Rect};
+    use lugsnap_core::domain::{OcrDocument, OcrLanguage, Rect};
 
     use super::*;
 

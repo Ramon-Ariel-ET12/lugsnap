@@ -21,8 +21,11 @@ Options:
   -h, --help  Show this help
 
 Notes:
-  - The default package is lugsnap-git, which tracks the latest upstream commits.
-  - lugsnap-bin requires the exact v<version> release archive to be published.
+  - The default package is lugsnap-git, which clones and builds the latest
+    upstream main branch from GitHub. Local uncommitted changes in this
+    checkout are not included.
+  - lugsnap-bin requires curl, network access, and the exact v<version>
+    release archive to be published.
   - makepkg is never run as root; use pacman's normal privilege prompt for the
     final installation step.
   - Existing user configuration (~/.config/lugsnap/config.toml or
@@ -96,6 +99,8 @@ if [[ "$mode" == "git" ]]; then
   require_command rustc
   require_command pkgconf
   require_command gcc
+else
+  require_command curl
 fi
 
 if ((${#missing[@]})); then
@@ -105,7 +110,7 @@ if ((${#missing[@]})); then
     echo "  sudo pacman -S --needed base-devel git rust pkgconf wayland libxkbcommon fontconfig" >&2
   else
     echo "Install the prerequisites first (as root):" >&2
-    echo "  sudo pacman -S --needed base-devel pacman tar gzip" >&2
+    echo "  sudo pacman -S --needed base-devel curl" >&2
   fi
   echo "Then re-run: $0 $([[ "$mode" == "bin" ]] && echo "--bin" || echo "--git")" >&2
   exit 1
@@ -133,7 +138,7 @@ fi
 echo "Installing ${package_name} from ${pkg_dir}"
 echo "The build runs as $(id -un); make your choice at the pacman privilege prompt."
 if [[ "$mode" == "bin" ]]; then
-  echo "lugsnap-bin downloads the exact official release archive for its pkgver and verifies its SHA-256 checksum."
+  echo "lugsnap-bin downloads (via curl, requiring network access) the exact official release archive for its pkgver and verifies its SHA-256 checksum."
 fi
 
 cd -- "$pkg_dir"

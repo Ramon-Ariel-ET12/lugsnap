@@ -1,11 +1,12 @@
 //! Editor document model: tools, annotations, crop, privacy effects,
 //! selection/resizing, undo/redo, and rasterization.
 
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use ab_glyph::FontVec;
 use fontdb::{Database, Family, Query, Stretch, Style, Weight};
-use lugsnap_domain::{EditorTool, RasterImage, TextAlign};
+use lugsnap_core::domain::{EditorTool, RasterImage, TextAlign};
 use thiserror::Error;
 
 use crate::raster::{
@@ -760,6 +761,15 @@ struct EditorState {
     annotations: Vec<Annotation>,
 }
 
+struct RenderCache {
+    state: EditorState,
+    full_source: bool,
+    skip_annotation: Option<usize>,
+    live_index: usize,
+    source_revision: u64,
+    base: image::RgbaImage,
+}
+
 #[derive(Debug, Clone)]
 enum DragState {
     Shape {
@@ -850,6 +860,54 @@ pub struct EditorDocument {
     default_style: AnnotationStyle,
     fonts: Option<FontSet>,
     source_revision: u64,
+    render_cache: RefCell<Option<RenderCache>>,
+}
+
+/// Sendable snapshot of the OCR-relevant source, crop, and privacy effects.
+///
+/// Rendered on a worker thread so starting OCR never blocks the UI event loop.
+#[derive(Clone)]
+pub struct OcrRenderSnapshot {
+    source: Arc<RasterImage>,
+    crop: PixelCrop,
+    privacy: Vec<Annotation>,
+}
+
+impl OcrRenderSnapshot {
+    /// Renders the cropped composition with privacy effects and no ordinary
+    /// annotations, matching [`EditorDocument::render_for_ocr`].
+    pub fn render(&self) -> Result<RasterImage, EditorError> {
+        let source_width = self.source.width();
+        let full = self.crop.x == 0
+            && self.crop.y == 0
+            && self.crop.width == source_width
+            && self.crop.height == self.source.height();
+        let mut canvas = if full {
+            image::RgbaImage::from_raw(
+                self.source.width(),
+                self.source.height(),
+                self.source.rgba().to_vec(),
+            )
+            .ok_or_else(|| EditorError::Image("failed to create OCR canvas".to_owned()))?
+        } else {
+            let row_bytes = (self.crop.width * 4) as usize;
+            let mut bytes = Vec::with_capacity(row_bytes * self.crop.height as usize);
+            for row in self.crop.y..self.crop.y + self.crop.height {
+                let start = ((row * source_width + self.crop.x) * 4) as usize;
+                bytes.extend_from_slice(&self.source.rgba()[start..start + row_bytes]);
+            }
+            image::RgbaImage::from_raw(self.crop.width, self.crop.height, bytes).ok_or_else(
+                || EditorError::Image("failed to create cropped OCR canvas".to_owned()),
+            )?
+        };
+        for annotation in &self.privacy {
+            let mut translated = annotation.clone();
+            translated.translate(-(self.crop.x as f32), -(self.crop.y as f32));
+            apply_privacy_effect(&mut canvas, &translated).map_err(EditorError::TextRender)?;
+        }
+        RasterImage::new(canvas.width(), canvas.height(), canvas.into_raw())
+            .map_err(|error| EditorError::Image(error.to_string()))
+    }
 }
 
 struct FontSet {
@@ -891,6 +949,7 @@ impl EditorDocument {
             default_style: AnnotationStyle::default(),
             fonts: None,
             source_revision: 0,
+            render_cache: RefCell::new(None),
         }
     }
 
@@ -1239,6 +1298,7 @@ impl EditorDocument {
             return false;
         };
         self.drag = None;
+        self.clear_render_cache();
         let current = std::mem::replace(&mut self.state, previous);
         if ocr_relevant_changed(&current, &self.state) {
             self.source_revision = self.source_revision.wrapping_add(1);
@@ -1254,6 +1314,7 @@ impl EditorDocument {
             return false;
         };
         self.drag = None;
+        self.clear_render_cache();
         let current = std::mem::replace(&mut self.state, next);
         if ocr_relevant_changed(&current, &self.state) {
             self.source_revision = self.source_revision.wrapping_add(1);
@@ -1266,6 +1327,11 @@ impl EditorDocument {
     /// Cancels an in-progress pointer drag without modifying committed state.
     pub fn cancel_drag(&mut self) {
         self.drag = None;
+        self.clear_render_cache();
+    }
+
+    fn clear_render_cache(&mut self) {
+        *self.render_cache.get_mut() = None;
     }
 
     /// Whether any pointer gesture is currently in progress.
@@ -1401,6 +1467,7 @@ impl EditorDocument {
             return false;
         }
         self.drag = None;
+        self.clear_render_cache();
         self.crop_aspect = None;
         let before = self.state.clone();
         self.state.source_crop = full;
@@ -1433,6 +1500,7 @@ impl EditorDocument {
         );
         if had_drag {
             self.drag = None;
+            self.clear_render_cache();
         }
         had_drag
     }
@@ -1665,6 +1733,7 @@ impl EditorDocument {
         let Some(mut drag) = self.drag.take() else {
             return Ok(false);
         };
+        self.clear_render_cache();
         match &mut drag {
             DragState::Shape { current, .. }
             | DragState::Crop { current, .. }
@@ -2100,6 +2169,21 @@ impl EditorDocument {
         self.render_cropped(None)
     }
 
+    /// Captures a sendable snapshot for rendering OCR input off the UI thread.
+    pub fn ocr_snapshot(&self) -> OcrRenderSnapshot {
+        OcrRenderSnapshot {
+            source: Arc::clone(&self.source),
+            crop: self.state.source_crop,
+            privacy: self
+                .state
+                .annotations
+                .iter()
+                .filter(|annotation| annotation.is_privacy())
+                .cloned()
+                .collect(),
+        }
+    }
+
     /// Renders the OCR input: active cropped composition with privacy effects
     /// applied, without ordinary annotations or text. Coordinates originate at
     /// the active crop's top-left corner.
@@ -2127,6 +2211,11 @@ impl EditorDocument {
     }
 
     fn render_cropped(&self, skip_annotation: Option<usize>) -> Result<RasterImage, EditorError> {
+        if let Some((live_index, live)) = self.live_select_annotation()
+            && skip_annotation != Some(live_index)
+        {
+            return self.render_with_live(false, skip_annotation, live_index, &live);
+        }
         let crop = self.state.source_crop;
         let mut canvas = self.crop_source_to_rgba()?;
         self.draw_annotations_onto(
@@ -2143,6 +2232,11 @@ impl EditorDocument {
         &self,
         skip_annotation: Option<usize>,
     ) -> Result<RasterImage, EditorError> {
+        if let Some((live_index, live)) = self.live_select_annotation()
+            && skip_annotation != Some(live_index)
+        {
+            return self.render_with_live(true, skip_annotation, live_index, &live);
+        }
         let mut canvas = self.source_canvas()?;
         self.draw_annotations_onto(&mut canvas, skip_annotation, 0.0, 0.0)?;
         RasterImage::new(canvas.width(), canvas.height(), canvas.into_raw())
@@ -2205,6 +2299,147 @@ impl EditorDocument {
         Ok(())
     }
 
+    fn render_with_live(
+        &self,
+        full_source: bool,
+        skip_annotation: Option<usize>,
+        live_index: usize,
+        live: &Annotation,
+    ) -> Result<RasterImage, EditorError> {
+        let order = self.render_order();
+        let Some(live_position) = order.iter().position(|index| *index == live_index) else {
+            return Err(EditorError::Image(
+                "dragged annotation is missing from document state".to_owned(),
+            ));
+        };
+        let (dx, dy) = if full_source {
+            (0.0, 0.0)
+        } else {
+            (
+                -(self.state.source_crop.x as f32),
+                -(self.state.source_crop.y as f32),
+            )
+        };
+        self.ensure_fonts_for_render(skip_annotation, Some((live_index, live)))?;
+
+        let cached_base = {
+            let cache = self.render_cache.borrow();
+            cache.as_ref().and_then(|entry| {
+                if entry.full_source == full_source
+                    && entry.skip_annotation == skip_annotation
+                    && entry.live_index == live_index
+                    && entry.source_revision == self.source_revision
+                    && entry.state == self.state
+                {
+                    Some(entry.base.clone())
+                } else {
+                    None
+                }
+            })
+        };
+
+        let mut canvas = match cached_base {
+            Some(base) => base,
+            None => {
+                let mut base = if full_source {
+                    self.source_canvas()?
+                } else {
+                    self.crop_source_to_rgba()?
+                };
+                for index in order.iter().take(live_position) {
+                    if Some(*index) == skip_annotation {
+                        continue;
+                    }
+                    let Some(annotation) = self.state.annotations.get(*index) else {
+                        continue;
+                    };
+                    self.draw_translated_annotation(&mut base, annotation, dx, dy)?;
+                }
+                let cached = RenderCache {
+                    state: self.state.clone(),
+                    full_source,
+                    skip_annotation,
+                    live_index,
+                    source_revision: self.source_revision,
+                    base: base.clone(),
+                };
+                self.render_cache.replace(Some(cached));
+                base
+            }
+        };
+
+        self.draw_translated_annotation(&mut canvas, live, dx, dy)?;
+        for index in order.iter().skip(live_position + 1) {
+            if Some(*index) == skip_annotation {
+                continue;
+            }
+            let Some(annotation) = self.state.annotations.get(*index) else {
+                continue;
+            };
+            self.draw_translated_annotation(&mut canvas, annotation, dx, dy)?;
+        }
+
+        RasterImage::new(canvas.width(), canvas.height(), canvas.into_raw())
+            .map_err(|error| EditorError::Image(error.to_string()))
+    }
+
+    fn render_order(&self) -> Vec<usize> {
+        let mut order = Vec::with_capacity(self.state.annotations.len());
+        for (index, annotation) in self.state.annotations.iter().enumerate() {
+            if annotation.is_privacy() {
+                order.push(index);
+            }
+        }
+        for (index, annotation) in self.state.annotations.iter().enumerate() {
+            if !annotation.is_privacy() {
+                order.push(index);
+            }
+        }
+        order
+    }
+
+    fn ensure_fonts_for_render(
+        &self,
+        skip_annotation: Option<usize>,
+        live: Option<(usize, &Annotation)>,
+    ) -> Result<(), EditorError> {
+        let needs_font = (0..self.state.annotations.len()).any(|index| {
+            if Some(index) == skip_annotation {
+                return false;
+            }
+            let annotation = match live {
+                Some((live_index, live_annotation)) if live_index == index => live_annotation,
+                _ => match self.state.annotations.get(index) {
+                    Some(annotation) => annotation,
+                    None => return false,
+                },
+            };
+            matches!(annotation.kind, AnnotationKind::Text { .. })
+        });
+        if needs_font && self.fonts.is_none() {
+            return Err(EditorError::FontUnavailable);
+        }
+        Ok(())
+    }
+
+    fn draw_translated_annotation(
+        &self,
+        canvas: &mut image::RgbaImage,
+        annotation: &Annotation,
+        dx: f32,
+        dy: f32,
+    ) -> Result<(), EditorError> {
+        let mut translated = annotation.clone();
+        translated.translate(dx, dy);
+        if translated.is_privacy() {
+            apply_privacy_effect(canvas, &translated).map_err(EditorError::TextRender)?;
+        } else {
+            let font = self.font_for_style(translated.style);
+            draw_annotation(canvas, &translated, font).map_err(EditorError::TextRender)?;
+        }
+        Ok(())
+    }
+
     /// Renders the view with the active preview outline on top.
     pub fn render_with_preview(&self) -> Result<RasterImage, EditorError> {
         let rendered = self.render_view(None)?;
@@ -2256,6 +2491,7 @@ impl EditorDocument {
     }
 
     fn commit_change(&mut self, before: EditorState) {
+        self.clear_render_cache();
         if ocr_relevant_changed(&before, &self.state) {
             self.source_revision = self.source_revision.wrapping_add(1);
         }
@@ -2717,7 +2953,7 @@ fn face_to_font(database: &Database, id: fontdb::ID) -> Option<FontVec> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lugsnap_domain::{ImageFormat, RasterImage};
+    use lugsnap_core::domain::{ImageFormat, RasterImage};
 
     fn solid_image(width: u32, height: u32, pixel: [u8; 4]) -> RasterImage {
         let mut rgba = Vec::with_capacity((width * height * 4) as usize);
@@ -3166,11 +3402,11 @@ mod tests {
         doc.set_tool(EditorTool::Rectangle);
         drag(&mut doc, (2.0, 2.0), (12.0, 12.0));
         let rendered = doc.render().expect("render");
-        let png = lugsnap_image::encode_png(&rendered).expect("encode");
-        let decoded = lugsnap_image::decode(&png).expect("decode");
+        let png = lugsnap_io::image::encode_png(&rendered).expect("encode");
+        let decoded = lugsnap_io::image::decode(&png).expect("decode");
         assert_eq!(decoded.rgba(), rendered.rgba());
         assert!(matches!(
-            lugsnap_image::detect_format(&png),
+            lugsnap_io::image::detect_format(&png),
             Ok(ImageFormat::Png)
         ));
     }
@@ -3826,5 +4062,135 @@ mod tests {
         let back = doc.source_to_view(source);
         assert_eq!(back, Point { x: 5.0, y: 4.0 });
         assert!(doc.annotation_at(20.0, 20.0).is_none());
+    }
+
+    fn render_uncached(doc: &EditorDocument, skip: Option<usize>) -> RasterImage {
+        let full = doc.tool() == EditorTool::Crop;
+        let mut canvas = if full {
+            doc.source_canvas().expect("source canvas")
+        } else {
+            doc.crop_source_to_rgba().expect("cropped canvas")
+        };
+        let crop = doc.state.source_crop;
+        let (dx, dy) = if full {
+            (0.0, 0.0)
+        } else {
+            (-(crop.x as f32), -(crop.y as f32))
+        };
+        doc.draw_annotations_onto(&mut canvas, skip, dx, dy)
+            .expect("draw annotations");
+        RasterImage::new(canvas.width(), canvas.height(), canvas.into_raw()).expect("raster")
+    }
+
+    #[test]
+    fn cached_live_drag_matches_uncached_render_with_multiple_annotations() {
+        let mut doc = document(120, 90);
+        doc.set_tool(EditorTool::Rectangle);
+        doc.set_fill_enabled(true);
+        doc.set_fill_color([255, 0, 0, 255]);
+        assert!(drag(&mut doc, (10.0, 10.0), (40.0, 40.0)));
+        doc.select_annotation(None);
+        doc.set_tool(EditorTool::Ellipse);
+        doc.set_fill_enabled(true);
+        doc.set_fill_color([0, 255, 0, 255]);
+        assert!(drag(&mut doc, (25.0, 25.0), (55.0, 55.0)));
+        doc.select_annotation(None);
+        doc.set_tool(EditorTool::Pixelate);
+        doc.set_effect_strength(4.0);
+        assert!(drag(&mut doc, (5.0, 50.0), (25.0, 80.0)));
+        doc.set_tool(EditorTool::Select);
+        doc.select_annotation(Some(0));
+
+        doc.pointer_down(20.0, 20.0);
+        doc.pointer_move(50.0, 35.0);
+        let cached = doc.render_view(None).expect("cached");
+        assert!(doc.render_cache.borrow().is_some());
+        let uncached = render_uncached(&doc, None);
+        assert_eq!(cached.rgba(), uncached.rgba());
+
+        doc.pointer_move(60.0, 45.0);
+        let cached_again = doc.render_view(None).expect("cached again");
+        let uncached_again = render_uncached(&doc, None);
+        assert_eq!(cached_again.rgba(), uncached_again.rgba());
+    }
+
+    #[test]
+    fn cached_live_privacy_drag_matches_uncached_render_in_order() {
+        let mut rgba = Vec::new();
+        for y in 0..60u32 {
+            for x in 0..80u32 {
+                rgba.extend_from_slice(&[(x * 3) as u8, (y * 4) as u8, 90, 255]);
+            }
+        }
+        let mut doc = EditorDocument::new(RasterImage::new(80, 60, rgba).expect("raster"));
+        doc.set_tool(EditorTool::Rectangle);
+        doc.set_fill_enabled(true);
+        doc.set_fill_color([255, 255, 255, 255]);
+        assert!(drag(&mut doc, (10.0, 10.0), (35.0, 35.0)));
+        doc.select_annotation(None);
+        doc.set_tool(EditorTool::Blur);
+        doc.set_effect_strength(5.0);
+        assert!(drag(&mut doc, (20.0, 15.0), (55.0, 45.0)));
+        doc.set_tool(EditorTool::Select);
+        doc.select_annotation(Some(1));
+
+        doc.pointer_down(35.0, 30.0);
+        doc.pointer_move(45.0, 35.0);
+        let cached = doc.render_view(None).expect("cached privacy");
+        assert_eq!(cached.rgba(), render_uncached(&doc, None).rgba());
+        doc.pointer_move(50.0, 40.0);
+        let cached_again = doc.render_view(None).expect("cached privacy again");
+        assert_eq!(cached_again.rgba(), render_uncached(&doc, None).rgba());
+    }
+
+    #[test]
+    fn render_cache_invalidates_on_cancel_commit_undo_and_crop() {
+        let mut doc = document(120, 90);
+        doc.set_tool(EditorTool::Rectangle);
+        doc.set_fill_enabled(true);
+        doc.set_fill_color([255, 0, 0, 255]);
+        assert!(drag(&mut doc, (10.0, 10.0), (30.0, 30.0)));
+        doc.set_tool(EditorTool::Select);
+        doc.select_annotation(Some(0));
+        let baseline = doc.render_view(None).expect("baseline");
+
+        doc.pointer_down(20.0, 20.0);
+        doc.pointer_move(45.0, 35.0);
+        let preview = doc.render_view(None).expect("preview");
+        assert!(doc.render_cache.borrow().is_some());
+        assert_eq!(preview.rgba(), render_uncached(&doc, None).rgba());
+
+        doc.cancel_drag();
+        assert!(doc.render_cache.borrow().is_none());
+        assert_eq!(
+            doc.render_view(None).expect("after cancel").rgba(),
+            baseline.rgba()
+        );
+
+        doc.pointer_down(20.0, 20.0);
+        doc.pointer_move(40.0, 30.0);
+        let moved_preview = doc.render_view(None).expect("moved preview");
+        assert_eq!(moved_preview.rgba(), render_uncached(&doc, None).rgba());
+        assert!(doc.render_cache.borrow().is_some());
+        assert!(doc.pointer_up(40.0, 30.0).expect("commit"));
+        assert!(doc.render_cache.borrow().is_none());
+        let committed = doc.render_view(None).expect("committed");
+        assert_eq!(committed.rgba(), render_uncached(&doc, None).rgba());
+        assert_ne!(committed.rgba(), baseline.rgba());
+
+        assert!(doc.undo());
+        assert!(doc.render_cache.borrow().is_none());
+        assert_eq!(doc.render_view(None).expect("undo").rgba(), baseline.rgba());
+
+        doc.set_tool(EditorTool::Crop);
+        assert!(drag(&mut doc, (5.0, 5.0), (60.0, 50.0)));
+        assert!(doc.render_cache.borrow().is_none());
+        let crop_view = doc.render_view(None).expect("crop view");
+        assert_eq!((crop_view.width(), crop_view.height()), (120, 90));
+        assert_eq!(crop_view.rgba(), render_uncached(&doc, None).rgba());
+        doc.set_tool(EditorTool::Select);
+        let composed = doc.render_view(None).expect("cropped composition");
+        assert_eq!((composed.width(), composed.height()), (60, 40));
+        assert_eq!(composed.rgba(), render_uncached(&doc, None).rgba());
     }
 }
