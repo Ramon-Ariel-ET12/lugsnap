@@ -1,31 +1,40 @@
-//! lugsnap desktop viewer shell.
+//! lugsnap desktop editor.
 //!
 //! The UI is compiled from `ui/app.slint` at build time. This binary keeps
-//! argument parsing, image loading, and Slint wiring separate so editor
-//! features can be added incrementally without growing a monolithic `main`.
+//! argument parsing, image loading, editor logic, OCR orchestration, and Slint
+//! wiring separate so capture and protocol concerns stay out of the UI.
 
 // `deny` rather than `forbid`: Slint's item-tree macros expand to scoped
 // `#[allow(unsafe_code)]` items, which `forbid` rejects at the macro call site.
 #![deny(unsafe_code)]
 
 mod args;
-mod viewer;
+mod controller;
+mod image_loading;
+mod ocr_cache;
+mod ocr_payload;
+mod ocr_region;
+mod ocr_selection;
+mod popup;
+mod preview;
+mod settings;
+mod text_editing;
 
-use std::ffi::OsString;
 use std::process::ExitCode;
 
-use args::{Launch, USAGE, parse_args};
-use viewer::{load_image, window_title};
+use clap::Parser;
+use lugsnap_application::EditorOpenOptions;
+
+use crate::args::Args;
+use crate::image_loading::load_input;
+use crate::settings::DesktopSettings;
 
 slint::include_modules!();
 
 fn main() -> ExitCode {
-    match run(std::env::args_os().skip(1)) {
+    let args = Args::parse();
+    match run(&args) {
         Ok(()) => ExitCode::SUCCESS,
-        Err(DesktopError::Usage(error)) => {
-            eprintln!("error: {error}");
-            ExitCode::from(2)
-        }
         Err(error) => {
             eprintln!("error: {error}");
             ExitCode::FAILURE
@@ -33,67 +42,77 @@ fn main() -> ExitCode {
     }
 }
 
-fn run<I>(args: I) -> Result<(), DesktopError>
-where
-    I: IntoIterator<Item = OsString>,
-{
-    match parse_args(args)? {
-        Launch::Help => {
-            println!("{USAGE}");
-            Ok(())
-        }
-        Launch::Version => {
-            println!("lugsnap-desktop {}", env!("CARGO_PKG_VERSION"));
-            Ok(())
-        }
-        Launch::Empty => run_viewer(None),
-        Launch::Open(path) => run_viewer(Some(&path)),
-    }
-}
-
-fn run_viewer(image_path: Option<&std::path::Path>) -> Result<(), DesktopError> {
-    let loaded = image_path.map(load_image).transpose()?;
-
-    let ui = AppWindow::new().map_err(|error| DesktopError::Platform(error.to_string()))?;
-    ui.set_app_version(env!("CARGO_PKG_VERSION").into());
-
-    if let Some(loaded) = loaded {
-        let title = window_title(Some(&loaded.name));
-        let status = format!("Loaded {}", loaded.name);
-        ui.set_image_name(loaded.name.into());
-        ui.set_screenshot(loaded.image);
-        ui.set_has_image(true);
-        ui.set_status_text(status.into());
-        ui.set_window_title(title.into());
-    }
-
-    ui.run()
-        .map_err(|error| DesktopError::Platform(error.to_string()))
+fn run(args: &Args) -> Result<(), DesktopError> {
+    let (raster, name) = load_input(args)?;
+    let settings = DesktopSettings::load().map_err(DesktopError::Config)?;
+    let options = EditorOpenOptions {
+        output: args.output.clone(),
+        fullscreen: args.fullscreen(settings.start_fullscreen),
+        initial_tool: args.initial_tool.unwrap_or(settings.default_tool),
+    };
+    controller::run_editor(raster, name, &options, settings)
 }
 
 #[derive(Debug, thiserror::Error)]
 enum DesktopError {
     #[error(transparent)]
-    Usage(#[from] args::ArgsError),
-    #[error(transparent)]
-    Viewer(#[from] viewer::ViewerError),
+    Image(#[from] lugsnap_application::ImageError),
+    #[error("configuration error: {0}")]
+    Config(String),
     #[error("desktop platform error: {0}")]
     Platform(String),
 }
 
 #[cfg(test)]
 mod tests {
+    use tempfile::TempDir;
+
     use super::*;
 
-    #[test]
-    fn help_and_version_do_not_start_the_ui() {
-        assert!(run([OsString::from("--help")]).is_ok());
-        assert!(run([OsString::from("--version")]).is_ok());
+    fn write_ppm(dir: &TempDir, name: &str) -> std::path::PathBuf {
+        let path = dir.path().join(name);
+        let mut bytes = b"P6\n2 1\n255\n".to_vec();
+        bytes.extend_from_slice(&[255, 0, 0, 0, 255, 0]);
+        std::fs::write(&path, bytes).expect("write ppm fixture");
+        path
     }
 
     #[test]
-    fn usage_errors_are_reported() {
-        let result = run([OsString::from("--unknown")]);
-        assert!(matches!(result, Err(DesktopError::Usage(_))));
+    fn run_loads_a_file_with_options() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = write_ppm(&dir, "shot.ppm");
+        let args = Args::parse_from([
+            "lugsnap-desktop",
+            path.to_str().expect("utf8 path"),
+            "--windowed",
+            "--initial-tool",
+            "crop",
+        ]);
+        let (raster, name) = load_input(&args).expect("load succeeds");
+        assert_eq!((raster.width(), raster.height()), (2, 1));
+        assert_eq!(name, "shot.ppm");
+        assert!(!args.fullscreen(true));
+        assert_eq!(args.initial_tool, Some(lugsnap_domain::EditorTool::Crop));
+    }
+
+    #[test]
+    fn missing_input_file_is_reported_as_image_error() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("missing.png");
+        let args = Args::parse_from(["lugsnap-desktop", path.to_str().expect("utf8 path")]);
+        let error = load_input(&args).expect_err("missing file must fail");
+        assert!(matches!(
+            error,
+            lugsnap_application::ImageError::NotFound { .. }
+        ));
+    }
+
+    #[test]
+    fn invalid_ppm_is_rejected() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("broken.ppm");
+        std::fs::write(&path, b"P6\n2 1\n255\n\xff").expect("write broken ppm");
+        let args = Args::parse_from(["lugsnap-desktop", path.to_str().expect("utf8 path")]);
+        assert!(load_input(&args).is_err());
     }
 }

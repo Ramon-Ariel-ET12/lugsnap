@@ -36,6 +36,11 @@ impl OcrLanguage {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Individual `+`-separated language codes in request order.
+    pub fn segments(&self) -> impl Iterator<Item = &str> {
+        self.0.split('+')
+    }
 }
 
 impl Default for OcrLanguage {
@@ -84,6 +89,9 @@ impl OcrOptions {
 pub struct Confidence(f32);
 
 impl Confidence {
+    /// Zero recognition confidence.
+    pub const ZERO: Self = Self(0.0);
+
     /// Creates a confidence value, rejecting NaN, infinity, and out-of-range values.
     pub fn new(value: f32) -> Result<Self, ConfidenceError> {
         if !value.is_finite() {
@@ -110,21 +118,75 @@ pub enum ConfidenceError {
     OutOfRange,
 }
 
+/// A recognized character or grapheme cluster with its own bounding box.
+///
+/// Character boxes come from engine character-level recognition data; they are
+/// never derived by evenly splitting a word rectangle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OcrChar {
+    text: String,
+    bounding_box: Rect,
+    confidence: Confidence,
+}
+
+impl OcrChar {
+    /// Creates a recognized character or grapheme.
+    pub fn new(text: impl Into<String>, bounding_box: Rect, confidence: Confidence) -> Self {
+        Self {
+            text: text.into(),
+            bounding_box,
+            confidence,
+        }
+    }
+
+    /// Recognized character or grapheme text.
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// Position and size in image pixels.
+    pub fn bounding_box(&self) -> Rect {
+        self.bounding_box
+    }
+
+    /// Recognition confidence.
+    pub fn confidence(&self) -> Confidence {
+        self.confidence
+    }
+}
+
 /// A recognized word with its bounding box and confidence.
 #[derive(Debug, Clone, PartialEq)]
 pub struct OcrWord {
     text: String,
     bounding_box: Rect,
     confidence: Confidence,
+    characters: Vec<OcrChar>,
 }
 
 impl OcrWord {
-    /// Creates a recognized word.
+    /// Creates a recognized word without character-level boxes.
     pub fn new(text: impl Into<String>, bounding_box: Rect, confidence: Confidence) -> Self {
         Self {
             text: text.into(),
             bounding_box,
             confidence,
+            characters: Vec::new(),
+        }
+    }
+
+    /// Creates a recognized word with engine-provided character boxes.
+    pub fn with_characters(
+        text: impl Into<String>,
+        bounding_box: Rect,
+        confidence: Confidence,
+        characters: Vec<OcrChar>,
+    ) -> Self {
+        Self {
+            text: text.into(),
+            bounding_box,
+            confidence,
+            characters,
         }
     }
 
@@ -141,6 +203,11 @@ impl OcrWord {
     /// Recognition confidence.
     pub fn confidence(&self) -> Confidence {
         self.confidence
+    }
+
+    /// Recognition characters in reading order, when the engine provides them.
+    pub fn characters(&self) -> &[OcrChar] {
+        &self.characters
     }
 }
 
@@ -267,6 +334,16 @@ impl OcrDocument {
             .flat_map(|block| block.lines.iter().map(OcrLine::text));
         lines.collect::<Vec<_>>().join("\n")
     }
+
+    /// All recognized text with a blank line between blocks.
+    pub fn formatted_text(&self) -> String {
+        self.blocks
+            .iter()
+            .filter(|block| !block.lines.is_empty())
+            .map(|block| block.text())
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
 }
 
 #[cfg(test)]
@@ -286,6 +363,15 @@ mod tests {
         for value in ["eng", "eng+deu", "chi_sim", "script/Latin"] {
             assert!(OcrLanguage::new(value).is_ok(), "rejected {value}");
         }
+    }
+
+    #[test]
+    fn exposes_language_segments_in_order() {
+        let language = OcrLanguage::new("eng+deu+spa").expect("valid language");
+        assert_eq!(
+            language.segments().collect::<Vec<_>>(),
+            vec!["eng", "deu", "spa"]
+        );
     }
 
     #[test]

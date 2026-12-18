@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::geometry::Rect;
+use crate::image::{EncodedImage, ImageFormat};
 
 /// A Wayland output name such as `HDMI-A-1` or `DP-1`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -19,7 +19,7 @@ impl MonitorName {
         Ok(Self(value))
     }
 
-    /// Returns the output name supplied to capture tools.
+    /// Returns the Wayland output name.
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -43,10 +43,9 @@ pub enum MonitorNameError {
 /// What a capture request should cover.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CaptureTarget {
-    /// Interactively select a rectangular region.
-    Region,
-    /// Capture the full logical desktop.
-    Fullscreen,
+    /// Capture the whole desktop: all outputs composed in their actual layout,
+    /// or the configured preferred output when multi-output capture is off.
+    Desktop,
     /// Capture one named Wayland output.
     Monitor(MonitorName),
 }
@@ -55,51 +54,43 @@ impl CaptureTarget {
     /// Short machine-friendly name for reports.
     pub fn kind(&self) -> &'static str {
         match self {
-            Self::Region => "region",
-            Self::Fullscreen => "fullscreen",
+            Self::Desktop => "desktop",
             Self::Monitor(_) => "monitor",
         }
     }
 }
 
-/// PNG bytes produced by a capture, plus the region selected interactively.
+/// Encoded capture bytes produced by the native capture engine.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CapturedScreenshot {
-    png_bytes: Vec<u8>,
-    selected_region: Option<Rect>,
+    image: EncodedImage,
 }
 
 impl CapturedScreenshot {
-    /// Creates a captured screenshot from non-empty PNG bytes.
-    pub fn new(
-        png_bytes: Vec<u8>,
-        selected_region: Option<Rect>,
-    ) -> Result<Self, CaptureImageError> {
-        if png_bytes.is_empty() {
-            return Err(CaptureImageError::EmptyImage);
-        }
-        Ok(Self {
-            png_bytes,
-            selected_region,
-        })
+    /// Creates a captured screenshot from validated encoded image data.
+    pub fn new(image: EncodedImage) -> Self {
+        Self { image }
     }
 
-    /// PNG-encoded image bytes.
-    pub fn png_bytes(&self) -> &[u8] {
-        &self.png_bytes
+    /// Encoded capture image.
+    pub fn image(&self) -> &EncodedImage {
+        &self.image
     }
 
-    /// Region selected during an interactive capture, when applicable.
-    pub fn selected_region(&self) -> Option<Rect> {
-        self.selected_region
+    /// Encoding format of the capture image.
+    pub fn format(&self) -> ImageFormat {
+        self.image.format()
     }
-}
 
-/// Reasons captured image data was rejected.
-#[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum CaptureImageError {
-    #[error("capture produced no image data")]
-    EmptyImage,
+    /// Encoded image bytes.
+    pub fn bytes(&self) -> &[u8] {
+        self.image.bytes()
+    }
+
+    /// Consumes the screenshot into its encoded image.
+    pub fn into_image(self) -> EncodedImage {
+        self.image
+    }
 }
 
 #[cfg(test)]
@@ -120,10 +111,11 @@ mod tests {
     }
 
     #[test]
-    fn rejects_empty_capture() {
-        assert_eq!(
-            CapturedScreenshot::new(Vec::new(), None),
-            Err(CaptureImageError::EmptyImage)
-        );
+    fn carries_encoded_image() {
+        let image = EncodedImage::new(ImageFormat::Png, b"png".to_vec()).expect("non-empty");
+        let screenshot = CapturedScreenshot::new(image);
+
+        assert_eq!(screenshot.format(), ImageFormat::Png);
+        assert_eq!(screenshot.bytes(), b"png");
     }
 }

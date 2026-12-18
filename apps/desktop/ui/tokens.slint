@@ -1,0 +1,162 @@
+// lugsnap editor design tokens.
+//
+// Single source of truth for color, spacing, sizing, typography, radii,
+// shadows and popup geometry. app.slint must not introduce literal colors,
+// spacing, control sizes, radii or popup offsets.
+
+import { Palette } from "std-widgets.slint";
+
+export global Metrics {
+    // Spacing scale. Use only these values for margins, paddings and gaps.
+    out property <length> space-1: 4px;
+    out property <length> space-2: 8px;
+    out property <length> space-3: 12px;
+    out property <length> space-4: 16px;
+    out property <length> space-6: 24px;
+    out property <length> space-8: 32px;
+
+    // Chrome heights. Separator lines are edge children inside each bar.
+    out property <length> topbar-height: 48px;
+    out property <length> bottombar-height: 48px;
+    out property <length> status-height: 24px;
+
+    // Toolbar metrics
+    out property <length> toolbar-padding-x: 12px;
+    out property <length> toolbar-gap: 4px;
+    out property <length> toolbar-group-gap: 8px;
+    out property <length> topbar-center-width: 333px;
+    out property <length> topbar-zone-min: 140px;
+    out property <length> view-group-width: 148px;
+    out property <length> bottombar-zone-width: 160px;
+    out property <length> zoom-label-width: 40px;
+    out property <length> divider-width: 1px;
+    out property <length> divider-height: 20px;
+    out property <length> divider-slot-width: 9px;
+
+    // Controls
+    out property <length> control-height: 32px;
+    out property <length> control-height-compact: 28px;
+    out property <length> bottom-control-size: 24px;
+    out property <length> option-slot-height: 36px;
+    out property <length> icon-button-size: 32px;
+    out property <length> icon-box-size: 18px;
+    out property <length> icon-glyph-size: 15px;
+    out property <length> button-padding-x: 12px;
+    out property <length> button-padding-compact: 8px;
+    out property <length> text-button-min-width: 56px;
+    out property <length> swatch-size: 24px;
+    out property <length> palette-swatch-size: 24px;
+    out property <length> step-button-size: 24px;
+    out property <length> input-height: 32px;
+    out property <length> input-padding-x: 8px;
+    out property <length> stepper-width: 96px;
+    out property <length> stepper-value-width: 34px;
+    out property <length> option-label-height: 10px;
+    out property <length> option-label-gap: 2px;
+    out property <length> swatch-option-width: 44px;
+    out property <length> checkbox-size: 14px;
+    out property <length> checkbox-gap: 6px;
+    out property <length> checkbox-glyph-size: 10px;
+    out property <length> option-chip-padding-x: 12px;
+
+    // Radii
+    out property <length> radius-xs: 4px;
+    out property <length> radius-sm: 6px;
+    out property <length> radius-md: 8px;
+    out property <length> radius-lg: 12px;
+    out property <length> radius-full: 999px;
+
+    // Borders, focus ring, canvas overlay strokes
+    out property <length> border-width: 1px;
+    out property <length> focus-ring-width: 2px;
+    out property <length> stroke-ocr: 1px;
+    out property <length> stroke-ocr-selection: 2px;
+    out property <length> stroke-selection: 2px;
+    out property <length> stroke-preview: 2px;
+    out property <length> handle-size: 8px;
+
+    // Menus, popovers, tooltips
+    out property <length> menu-width: 208px;
+    out property <length> color-popover-width: 224px;
+    out property <length> shapes-popover-width: 208px;
+    out property <length> more-popover-width: 320px;
+    out property <length> context-menu-width: 208px;
+    out property <length> menu-item-height: 32px;
+    out property <length> menu-padding: 6px;
+    out property <length> menu-item-padding-x: 8px;
+    out property <length> popover-offset: 8px;
+    out property <length> popover-edge-margin: 8px;
+    out property <length> popover-shadow-blur: 16px;
+    out property <length> popover-shadow-offset-y: 4px;
+    out property <length> tooltip-height: 24px;
+    out property <length> tooltip-padding-x: 8px;
+    out property <length> color-popover-height: 78px;
+
+    // Modal dialog
+    out property <length> modal-width: 400px;
+    out property <length> modal-padding: 24px;
+
+    // Typography
+    out property <length> font-caption: 10px;
+    out property <length> font-small: 11px;
+    out property <length> font-control: 12px;
+    out property <length> font-body: 13px;
+    out property <length> font-title: 16px;
+    out property <length> font-display: 18px;
+    out property <int> weight-regular: 400;
+    out property <int> weight-medium: 500;
+    out property <int> weight-semibold: 600;
+    out property <int> weight-bold: 700;
+}
+
+export global Theme {
+    // 0 = system, 1 = dark, 2 = light
+    in-out property <int> mode: 0;
+    out property <bool> dark: mode == 1 || (mode == 0 && Palette.color-scheme == ColorScheme.dark);
+
+    // Surfaces, lowest to highest elevation
+    out property <color> background: dark ? #0e1115 : #eef1f5;
+    out property <color> canvas: dark ? #080b0f : #dfe4ea;
+    out property <color> toolbar: dark ? #141920 : #ffffff;
+    out property <color> surface: dark ? #171c23 : #ffffff;
+    out property <color> raised: dark ? #222a34 : #f1f4f8;
+    out property <color> hover: dark ? #2c3744 : #e8edf4;
+
+    // Lines
+    out property <color> border: dark ? #2d3745 : #cfd7e2;
+    out property <color> border-strong: dark ? #3e4c5e : #b4c0cf;
+
+    // Content
+    out property <color> text: dark ? #e9eef5 : #18202b;
+    out property <color> muted: dark ? #96a3b5 : #5b6878;
+
+    // Accent and semantic states
+    out property <color> accent: dark ? #65b3ff : #0b6fd6;
+    out property <color> accent-text: dark ? #0b121a : #ffffff;
+    out property <color> danger: dark ? #ff5a50 : #c62828;
+    out property <color> selection: dark ? #65b3ff : #0b6fd6;
+    out property <color> privacy: dark ? #ffb84d : #c26a00;
+    out property <color> focus: dark ? #8cc8ff : #0b6fd6;
+
+    // Scrims, shadows, tooltips
+    out property <color> overlay: dark ? #000000b0 : #00000080;
+    out property <color> shadow: dark ? #00000066 : #00000033;
+    out property <color> tooltip-bg: dark ? #111820ee : #18202bf2;
+    out property <color> tooltip-text: dark ? #eef3f9 : #ffffff;
+    out property <color> crop-dim: #00000099;
+    out property <color> crop-stroke: dark ? #ffffff : #0b6fd6;
+    out property <color> ocr-box: dark ? #65b3ff99 : #0b6fd699;
+    out property <color> ocr-hover-fill: dark ? #65b3ff24 : #0b6fd624;
+    out property <color> ocr-hover-stroke: dark ? #8cc8ffcc : #0b6fd6cc;
+    out property <color> ocr-selection-fill: dark ? #65b3ff59 : #0b6fd666;
+    out property <color> ocr-selection-stroke: dark ? #8cc8ff : #0b6fd6;
+
+    // Annotation swatches (theme-independent content colors)
+    out property <color> swatch-red: #ff3b30;
+    out property <color> swatch-orange: #ff9500;
+    out property <color> swatch-yellow: #ffcc00;
+    out property <color> swatch-green: #34c759;
+    out property <color> swatch-blue: #0a84ff;
+    out property <color> swatch-white: #ffffff;
+    out property <color> swatch-black: #000000;
+}

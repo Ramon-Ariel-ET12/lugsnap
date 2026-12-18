@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 use lugsnap_application::{Clipboard, ClipboardError, ToolError};
+use lugsnap_domain::EncodedImage;
 use lugsnap_platform_wayland::WaylandSession;
 use lugsnap_process::{CommandRequest, ProcessError, ProcessRunner, SystemRunner};
 
@@ -18,15 +19,20 @@ impl WlCopyClipboard {
 }
 
 impl Clipboard for WlCopyClipboard {
-    fn copy_image_png(&self, png: &[u8]) -> Result<(), ClipboardError> {
+    fn copy_image(&self, image: &EncodedImage) -> Result<(), ClipboardError> {
         ensure_wayland()?;
-        copy(&SystemRunner, &["-t", "image/png"], png)
+        let png = convert_to_png(image)?;
+        copy(&SystemRunner, &["-t", "image/png"], &png)
     }
 
     fn copy_text(&self, text: &str) -> Result<(), ClipboardError> {
         ensure_wayland()?;
         copy(&SystemRunner, &[], text.as_bytes())
     }
+}
+
+fn convert_to_png(image: &EncodedImage) -> Result<Vec<u8>, ClipboardError> {
+    lugsnap_image::encode_to_png(image).map_err(|error| ClipboardError::Encode(error.to_string()))
 }
 
 fn ensure_wayland() -> Result<(), ClipboardError> {
@@ -138,6 +144,24 @@ mod tests {
             calls[0].stdin.as_deref(),
             Some(b"recognized text".as_slice())
         );
+    }
+
+    #[test]
+    fn converts_ppm_to_png_before_copying() {
+        let mut ppm = b"P6\n2 1\n255\n".to_vec();
+        ppm.extend_from_slice(&[255, 0, 0, 0, 255, 0]);
+        let image = EncodedImage::new(lugsnap_domain::ImageFormat::Ppm, ppm).expect("encoded");
+
+        let png = convert_to_png(&image).expect("conversion succeeds");
+
+        assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+
+    #[test]
+    fn passes_png_through_unchanged() {
+        let image = EncodedImage::new(lugsnap_domain::ImageFormat::Png, b"png-bytes".to_vec())
+            .expect("encoded");
+        assert_eq!(convert_to_png(&image).expect("conversion"), b"png-bytes");
     }
 
     #[test]

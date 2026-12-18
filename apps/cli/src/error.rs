@@ -1,16 +1,20 @@
-use lugsnap_application::{ApplicationError, CaptureError, ClipboardError, OcrError, ToolError};
+use lugsnap_application::{
+    ApplicationError, CaptureError, ClipboardError, EditorError, OcrError, ToolError,
+};
 use lugsnap_config::ConfigError;
 use thiserror::Error;
 
 /// Stable error classification used in JSON error output.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
-    /// Missing external program or unsupported Wayland session.
+    /// Missing external program.
     MissingDependency,
-    /// A capture could not run because the session is not Wayland.
+    /// Wayland session unavailable or unsupported.
     UnsupportedSession,
-    /// The user dismissed region selection.
-    CaptureCancelled,
+    /// Compositor exposes no supported native capture protocol.
+    MissingProtocol,
+    /// Command-line usage failure.
+    Usage,
     /// Any other application/runtime failure.
     Application,
 }
@@ -21,7 +25,8 @@ impl ErrorKind {
         match self {
             Self::MissingDependency => "missing_dependency",
             Self::UnsupportedSession => "unsupported_session",
-            Self::CaptureCancelled => "capture_cancelled",
+            Self::MissingProtocol => "missing_capture_protocol",
+            Self::Usage => "usage_error",
             Self::Application => "application_error",
         }
     }
@@ -29,8 +34,8 @@ impl ErrorKind {
     /// Process exit code documented by the CLI help.
     pub const fn exit_code(self) -> u8 {
         match self {
-            Self::MissingDependency | Self::UnsupportedSession => 3,
-            Self::CaptureCancelled => 4,
+            Self::MissingDependency | Self::UnsupportedSession | Self::MissingProtocol => 3,
+            Self::Usage => 2,
             Self::Application => 1,
         }
     }
@@ -53,6 +58,15 @@ impl CliError {
         }
     }
 
+    /// Creates a usage error with exit code 2.
+    #[cfg(test)]
+    pub fn usage(message: impl Into<String>) -> Self {
+        Self {
+            kind: ErrorKind::Usage,
+            message: message.into(),
+        }
+    }
+
     /// Maps a configuration failure to a runtime application error.
     pub fn from_config(error: ConfigError) -> Self {
         Self::application(error.to_string())
@@ -62,22 +76,29 @@ impl CliError {
     pub fn from_application(error: ApplicationError) -> Self {
         let message = error.to_string();
         let kind = match &error {
-            ApplicationError::Capture(CaptureError::Cancelled) => ErrorKind::CaptureCancelled,
             ApplicationError::Capture(CaptureError::UnsupportedSession(_))
             | ApplicationError::Clipboard(ClipboardError::UnsupportedSession(_)) => {
                 ErrorKind::UnsupportedSession
             }
-            ApplicationError::Capture(CaptureError::Tool(ToolError::MissingProgram { .. }))
-            | ApplicationError::Clipboard(ClipboardError::Tool(ToolError::MissingProgram {
+            ApplicationError::Capture(CaptureError::MissingProtocol(_)) => {
+                ErrorKind::MissingProtocol
+            }
+            ApplicationError::Clipboard(ClipboardError::Tool(ToolError::MissingProgram {
                 ..
             }))
-            | ApplicationError::Ocr(OcrError::Tool(ToolError::MissingProgram { .. })) => {
+            | ApplicationError::Ocr(OcrError::Tool(ToolError::MissingProgram { .. }))
+            | ApplicationError::Editor(EditorError::MissingProgram { .. }) => {
+                ErrorKind::MissingDependency
+            }
+            ApplicationError::Ocr(OcrError::MissingLanguages { .. }) => {
                 ErrorKind::MissingDependency
             }
             ApplicationError::Capture(_)
             | ApplicationError::Export(_)
             | ApplicationError::Clipboard(_)
-            | ApplicationError::Ocr(_) => ErrorKind::Application,
+            | ApplicationError::Ocr(_)
+            | ApplicationError::Image(_)
+            | ApplicationError::Editor(_) => ErrorKind::Application,
         };
         Self { kind, message }
     }
@@ -101,7 +122,7 @@ impl CliError {
 
     /// Writes the error to stderr in human or JSON form.
     pub fn report(&self, json: bool) {
-        if json {
+        if json && self.kind != ErrorKind::Usage {
             let payload = serde_json::json!({
                 "error": {
                     "kind": self.kind.as_str(),
@@ -120,13 +141,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn classifies_cancelled_capture_as_exit_four() {
-        let error = CliError::from_application(ApplicationError::Capture(CaptureError::Cancelled));
-        assert_eq!(error.kind(), "capture_cancelled");
-        assert_eq!(error.exit_code(), 4);
-    }
-
-    #[test]
     fn classifies_missing_program_as_exit_three() {
         let app_error = ApplicationError::Ocr(OcrError::Tool(ToolError::MissingProgram {
             program: "tesseract".to_owned(),
@@ -139,19 +153,25 @@ mod tests {
     }
 
     #[test]
-    fn classifies_unsupported_session_as_exit_three() {
-        let app_error = ApplicationError::Capture(CaptureError::UnsupportedSession(
-            "WAYLAND_DISPLAY is not set".to_owned(),
+    fn classifies_unsupported_session_and_protocol_as_exit_three() {
+        let error = CliError::from_application(ApplicationError::Capture(
+            CaptureError::UnsupportedSession("WAYLAND_DISPLAY is not set".to_owned()),
         ));
-        let error = CliError::from_application(app_error);
         assert_eq!(error.kind(), "unsupported_session");
+        assert_eq!(error.exit_code(), 3);
+
+        let error = CliError::from_application(ApplicationError::Capture(
+            CaptureError::MissingProtocol("no protocol".to_owned()),
+        ));
+        assert_eq!(error.kind(), "missing_capture_protocol");
         assert_eq!(error.exit_code(), 3);
     }
 
     #[test]
-    fn classifies_general_failure_as_exit_one() {
+    fn classifies_general_failure_and_usage() {
         let error = CliError::application("boom");
         assert_eq!(error.kind(), "application_error");
         assert_eq!(error.exit_code(), 1);
+        assert_eq!(CliError::usage("bad").exit_code(), 2);
     }
 }

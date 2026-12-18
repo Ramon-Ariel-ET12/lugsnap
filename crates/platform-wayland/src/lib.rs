@@ -4,9 +4,10 @@
 
 use std::env;
 use std::ffi::OsStr;
-use std::path::{Path, PathBuf};
 
 use thiserror::Error;
+
+pub use lugsnap_process::{find_in_path, find_program};
 
 /// A verified Wayland session environment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -68,28 +69,6 @@ pub enum SessionError {
     NotWaylandSession { session_type: String },
 }
 
-/// Looks up an executable on `PATH`.
-pub fn find_program(program: &str) -> Option<PathBuf> {
-    let path = env::var_os("PATH");
-    find_in_path(program, path.as_deref())
-}
-
-pub(crate) fn find_in_path(program: &str, path: Option<&OsStr>) -> Option<PathBuf> {
-    let path = path?;
-    env::split_paths(path)
-        .map(|directory| directory.join(program))
-        .find(|candidate| is_executable_file(candidate))
-}
-
-fn is_executable_file(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt;
-
-    let Ok(metadata) = path.metadata() else {
-        return false;
-    };
-    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
-}
-
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
@@ -97,6 +76,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use lugsnap_process::find_in_path;
 
     fn os(value: &str) -> OsString {
         OsString::from(value)

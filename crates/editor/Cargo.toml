@@ -1,0 +1,17 @@
+[package]
+name = "lugsnap-editor"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "Editor document model, annotations, crop, undo/redo, and rasterization"
+
+[dependencies]
+ab_glyph.workspace = true
+fontdb.workspace = true
+image.workspace = true
+imageproc.workspace = true
+lugsnap-domain.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+lugsnap-image.workspace = true

@@ -1,19 +1,21 @@
 //! Tesseract 5 OCR adapter.
 //!
 //! The adapter invokes the system `tesseract` executable directly (no shell),
-//! requests TSV output, and converts it into the domain's structured document
-//! model. Swapping OCR engines only requires providing another implementation
-//! of [`lugsnap_application::OcrEngine`].
+//! requests hOCR output with character boxes enabled, and converts it into the
+//! domain's structured document model. Swapping OCR engines only requires
+//! providing another implementation of [`lugsnap_application::OcrEngine`].
 
 #![forbid(unsafe_code)]
 
 mod parser;
 
+use std::path::Path;
+
 use lugsnap_application::{OcrEngine, OcrError, OcrRequest, ToolError};
-use lugsnap_domain::OcrDocument;
+use lugsnap_domain::{EncodedImage, OcrDocument, OcrLanguage, OcrOptions};
 use lugsnap_process::{CommandRequest, ProcessError, ProcessRunner, SystemRunner};
 
-use crate::parser::parse_tsv;
+use crate::parser::parse_hocr;
 
 /// Recognizes text by spawning the system Tesseract executable.
 #[derive(Debug, Clone, Copy, Default)]
@@ -24,12 +26,49 @@ impl TesseractEngine {
     pub fn new() -> Self {
         Self
     }
+
+    /// Lists language data names reported by the installed Tesseract binary.
+    pub fn languages(&self) -> Result<Vec<String>, OcrError> {
+        list_languages_with(&SystemRunner)
+    }
 }
 
 impl OcrEngine for TesseractEngine {
     fn recognize(&self, request: &OcrRequest) -> Result<OcrDocument, OcrError> {
         recognize_with(&SystemRunner, request)
     }
+
+    fn recognize_encoded(
+        &self,
+        image: &EncodedImage,
+        options: &OcrOptions,
+    ) -> Result<OcrDocument, OcrError> {
+        recognize_encoded_with(&SystemRunner, image, options)
+    }
+
+    fn available_languages(&self) -> Result<Vec<String>, OcrError> {
+        list_languages_with(&SystemRunner)
+    }
+}
+
+fn recognize_encoded_with(
+    runner: &dyn ProcessRunner,
+    image: &EncodedImage,
+    options: &OcrOptions,
+) -> Result<OcrDocument, OcrError> {
+    validate_language_with(runner, options.language())?;
+    // Tesseract's `stdin` input keeps the recognized image in memory and avoids
+    // creating a temporary file on disk.
+    let command = CommandRequest::new("tesseract")
+        .arg("stdin")
+        .arg("stdout")
+        .arg("-l")
+        .arg(options.language().as_str())
+        .arg("-c")
+        .arg("hocr_char_boxes=1")
+        .arg("hocr")
+        .stdin(image.bytes());
+    run_tesseract_command(runner, &command, options.language())
 }
 
 fn recognize_with(
@@ -39,16 +78,32 @@ fn recognize_with(
     if !request.image_path.is_file() {
         return Err(OcrError::InputNotFound(request.image_path.clone()));
     }
+    validate_language_with(runner, request.options.language())?;
+    run_tesseract_with(runner, &request.image_path, request.options.language())
+}
 
-    let language = request.options.language().clone();
+fn run_tesseract_with(
+    runner: &dyn ProcessRunner,
+    image_path: &Path,
+    language: &OcrLanguage,
+) -> Result<OcrDocument, OcrError> {
     let command = CommandRequest::new("tesseract")
-        .arg(request.image_path.as_os_str().to_os_string())
+        .arg(image_path.as_os_str().to_os_string())
         .arg("stdout")
         .arg("-l")
         .arg(language.as_str())
-        .arg("tsv");
+        .arg("-c")
+        .arg("hocr_char_boxes=1")
+        .arg("hocr");
+    run_tesseract_command(runner, &command, language)
+}
 
-    let output = runner.run(&command).map_err(map_process_error)?;
+fn run_tesseract_command(
+    runner: &dyn ProcessRunner,
+    command: &CommandRequest<'_>,
+    language: &OcrLanguage,
+) -> Result<OcrDocument, OcrError> {
+    let output = runner.run(command).map_err(map_process_error)?;
     if !output.success {
         let message = output.error_message();
         return Err(OcrError::Tool(ToolError::CommandFailed {
@@ -58,7 +113,81 @@ fn recognize_with(
         }));
     }
 
-    parse_tsv(language, &output.stdout)
+    parse_hocr(language.clone(), &output.stdout)
+}
+
+fn list_languages_with(runner: &dyn ProcessRunner) -> Result<Vec<String>, OcrError> {
+    let output = runner
+        .run(&CommandRequest::new("tesseract").arg("--list-langs"))
+        .map_err(map_process_error)?;
+    if !output.success {
+        let message = output.error_message();
+        return Err(OcrError::Tool(ToolError::CommandFailed {
+            program: "tesseract".to_owned(),
+            status: output.status,
+            message,
+        }));
+    }
+    let bytes = if output.stdout.is_empty() {
+        &output.stderr
+    } else {
+        &output.stdout
+    };
+    let text = std::str::from_utf8(bytes).map_err(|_| {
+        OcrError::InvalidOutput("tesseract --list-langs output is not valid UTF-8".to_owned())
+    })?;
+    parse_language_list(text)
+}
+
+fn parse_language_list(text: &str) -> Result<Vec<String>, OcrError> {
+    let mut languages = Vec::new();
+    let mut saw_header = false;
+    for raw in text.lines() {
+        let line = raw.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with("List of available languages") {
+            saw_header = true;
+            continue;
+        }
+        if line.ends_with(':') || line.contains(char::is_whitespace) {
+            continue;
+        }
+        languages.push(line.to_owned());
+    }
+    languages.sort();
+    languages.dedup();
+    if !saw_header {
+        return Err(OcrError::InvalidOutput(
+            "tesseract --list-langs returned no language list".to_owned(),
+        ));
+    }
+    Ok(languages)
+}
+
+fn validate_language_with(
+    runner: &dyn ProcessRunner,
+    language: &OcrLanguage,
+) -> Result<(), OcrError> {
+    let available = list_languages_with(runner)?;
+    let mut missing: Vec<String> = Vec::new();
+    for segment in language.segments() {
+        if !available.iter().any(|installed| installed == segment)
+            && !missing.iter().any(|seen| seen == segment)
+        {
+            missing.push(segment.to_owned());
+        }
+    }
+    if missing.is_empty() {
+        Ok(())
+    } else {
+        Err(OcrError::MissingLanguages {
+            hint: lugsnap_process::tesseract_language_install_hint(&missing),
+            missing,
+            available,
+        })
+    }
 }
 
 fn map_process_error(error: ProcessError) -> OcrError {
@@ -82,8 +211,10 @@ mod tests {
 
     use super::*;
 
+    type RecordedCall = (String, Vec<OsString>, Vec<u8>);
+
     struct ScriptedRunner {
-        calls: RefCell<Vec<(String, Vec<OsString>)>>,
+        calls: RefCell<Vec<RecordedCall>>,
         results: RefCell<VecDeque<Result<CommandOutput, ProcessError>>>,
     }
 
@@ -98,9 +229,11 @@ mod tests {
 
     impl ProcessRunner for ScriptedRunner {
         fn run(&self, request: &CommandRequest<'_>) -> Result<CommandOutput, ProcessError> {
-            self.calls
-                .borrow_mut()
-                .push((request.program.to_owned(), request.args.clone()));
+            self.calls.borrow_mut().push((
+                request.program.to_owned(),
+                request.args.clone(),
+                request.stdin.unwrap_or(&[]).to_vec(),
+            ));
             self.results.borrow_mut().pop_front().unwrap_or_else(|| {
                 Err(ProcessError::Io {
                     program: request.program.to_owned(),
@@ -108,10 +241,6 @@ mod tests {
                 })
             })
         }
-    }
-
-    fn header() -> &'static str {
-        "level\tpage_num\tblock_num\tpar_num\tline_num\tword_num\tleft\ttop\twidth\theight\tconf\ttext"
     }
 
     fn temp_image() -> (tempfile::TempDir, PathBuf) {
@@ -128,43 +257,138 @@ mod tests {
         }
     }
 
+    fn command_output(stdout: &[u8], stderr: &[u8], success: bool) -> CommandOutput {
+        CommandOutput {
+            success,
+            status: if success {
+                "exit status: 0"
+            } else {
+                "exit status: 1"
+            }
+            .to_owned(),
+            exit_code: Some(if success { 0 } else { 1 }),
+            stdout: stdout.to_vec(),
+            stderr: stderr.to_vec(),
+        }
+    }
+
     fn success(stdout: &str) -> Result<CommandOutput, ProcessError> {
-        Ok(CommandOutput {
-            success: true,
-            status: "exit status: 0".to_owned(),
-            exit_code: Some(0),
-            stdout: stdout.as_bytes().to_vec(),
-            stderr: Vec::new(),
-        })
+        Ok(command_output(stdout.as_bytes(), &[], true))
+    }
+
+    fn languages(list: &[&str]) -> Result<CommandOutput, ProcessError> {
+        let mut text = format!(
+            "List of available languages in \"/usr/share/tessdata\" ({}):\n",
+            list.len()
+        );
+        for language in list {
+            text.push_str(language);
+            text.push('\n');
+        }
+        success(&text)
+    }
+
+    fn hocr_with_word() -> String {
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<html><body><div class='ocr_page' title='bbox 0 0 100 100'><div class='ocr_carea' title='bbox 10 20 40 32'><span class='ocr_line' title='bbox 10 20 40 32'><span class='ocrx_word' title='bbox 10 20 40 32; x_wconf 91.5'><span class='ocrx_cinfo' title='x_bboxes 10 20 15 32; x_conf 99'>l</span><span class='ocrx_cinfo' title='x_bboxes 16 20 40 32; x_conf 98'>ugsnap</span></span></span></div></div></body></html>\n".to_owned()
+    }
+
+    #[test]
+    fn recognizes_encoded_png_via_stdin_without_temp_file() {
+        let stdout = hocr_with_word();
+        let runner = ScriptedRunner::new(vec![languages(&["eng", "deu"]), success(&stdout)]);
+        let image = EncodedImage::new(lugsnap_domain::ImageFormat::Png, b"png-bytes".to_vec())
+            .expect("non-empty");
+        let options = OcrOptions::new(OcrLanguage::new("eng").expect("language"));
+
+        let document = recognize_encoded_with(&runner, &image, &options).expect("ocr");
+        assert_eq!(document.text(), "lugsnap");
+        let calls = runner.calls.borrow();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].0, "tesseract");
+        assert_eq!(calls[0].1, vec![OsString::from("--list-langs")]);
+        assert_eq!(calls[1].0, "tesseract");
+        assert_eq!(
+            calls[1].1,
+            vec![
+                OsString::from("stdin"),
+                OsString::from("stdout"),
+                OsString::from("-l"),
+                OsString::from("eng"),
+                OsString::from("-c"),
+                OsString::from("hocr_char_boxes=1"),
+                OsString::from("hocr"),
+            ]
+        );
+        assert_eq!(calls[1].2, b"png-bytes");
+    }
+
+    #[test]
+    fn recognizes_encoded_ppm_and_propagates_missing_engine() {
+        let runner = ScriptedRunner::new(vec![Err(ProcessError::MissingProgram {
+            program: "tesseract".to_owned(),
+            hint: "install tesseract".to_owned(),
+        })]);
+        let image = EncodedImage::new(lugsnap_domain::ImageFormat::Ppm, b"ppm-bytes".to_vec())
+            .expect("non-empty");
+        let options = OcrOptions::new(OcrLanguage::new("eng").expect("language"));
+
+        let error = recognize_encoded_with(&runner, &image, &options).expect_err("missing tool");
+        assert!(matches!(
+            error,
+            OcrError::Tool(ToolError::MissingProgram { ref program, .. }) if program == "tesseract"
+        ));
+        let calls = runner.calls.borrow();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].1, vec![OsString::from("--list-langs")]);
+    }
+
+    #[test]
+    fn validated_encoded_ppm_passes_bytes_via_stdin() {
+        let stdout = hocr_with_word();
+        let runner = ScriptedRunner::new(vec![languages(&["eng"]), success(&stdout)]);
+        let image = EncodedImage::new(lugsnap_domain::ImageFormat::Ppm, b"ppm-bytes".to_vec())
+            .expect("non-empty");
+        let options = OcrOptions::new(OcrLanguage::new("eng").expect("language"));
+
+        let document = recognize_encoded_with(&runner, &image, &options).expect("ocr");
+        assert_eq!(document.text(), "lugsnap");
+        let calls = runner.calls.borrow();
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[1].1[0], OsString::from("stdin"));
+        assert_eq!(calls[1].2, b"ppm-bytes");
     }
 
     #[test]
     fn invokes_tesseract_with_expected_arguments() {
         let (_dir, path) = temp_image();
-        let stdout = format!(
-            "{}\n5\t1\t1\t1\t1\t1\t10\t20\t30\t12\t91.5\tlugsnap\n",
-            header()
-        );
-        let runner = ScriptedRunner::new(vec![success(&stdout)]);
+        let runner =
+            ScriptedRunner::new(vec![languages(&["eng", "deu"]), success(&hocr_with_word())]);
 
         let document = recognize_with(&runner, &request(path.clone(), "eng+deu"))
             .expect("recognition succeeds");
 
         let calls = runner.calls.borrow();
-        assert_eq!(calls.len(), 1);
-        assert_eq!(calls[0].0, "tesseract");
+        assert_eq!(calls.len(), 2);
+        assert_eq!(calls[0].1, vec![OsString::from("--list-langs")]);
+        assert_eq!(calls[1].0, "tesseract");
         assert_eq!(
-            calls[0].1,
+            calls[1].1,
             vec![
                 path.into_os_string(),
                 OsString::from("stdout"),
                 OsString::from("-l"),
                 OsString::from("eng+deu"),
-                OsString::from("tsv"),
+                OsString::from("-c"),
+                OsString::from("hocr_char_boxes=1"),
+                OsString::from("hocr"),
             ]
         );
         assert_eq!(document.language().as_str(), "eng+deu");
         assert_eq!(document.text(), "lugsnap");
+        let word = &document.blocks()[0].lines()[0].words()[0];
+        assert_eq!(word.characters().len(), 2);
+        assert_eq!(word.characters()[0].text(), "l");
+        assert_eq!(word.characters()[1].text(), "ugsnap");
     }
 
     #[test]
@@ -181,13 +405,14 @@ mod tests {
     #[test]
     fn nonzero_exit_maps_to_command_failed_with_stderr() {
         let (_dir, path) = temp_image();
-        let runner = ScriptedRunner::new(vec![Ok(CommandOutput {
-            success: false,
-            status: "exit status: 1".to_owned(),
-            exit_code: Some(1),
-            stdout: Vec::new(),
-            stderr: b"Error opening data file eng.traineddata".to_vec(),
-        })]);
+        let runner = ScriptedRunner::new(vec![
+            languages(&["eng"]),
+            Ok(command_output(
+                &[],
+                b"Error opening data file eng.traineddata",
+                false,
+            )),
+        ]);
 
         let error = recognize_with(&runner, &request(path, "eng")).expect_err("must fail");
 
@@ -200,6 +425,7 @@ mod tests {
             }
             other => panic!("unexpected error: {other}"),
         }
+        assert_eq!(runner.calls.borrow().len(), 2);
     }
 
     #[test]
@@ -214,6 +440,91 @@ mod tests {
         assert!(matches!(
             error,
             OcrError::Tool(ToolError::MissingProgram { ref program, .. }) if program == "tesseract"
+        ));
+    }
+
+    #[test]
+    fn missing_single_language_reports_missing_available_and_hint() {
+        let (_dir, path) = temp_image();
+        let runner = ScriptedRunner::new(vec![languages(&["eng", "osd"])]);
+
+        let error = recognize_with(&runner, &request(path, "eng+deu")).expect_err("missing deu");
+        match error {
+            OcrError::MissingLanguages {
+                missing,
+                available,
+                hint,
+            } => {
+                assert_eq!(missing, vec!["deu"]);
+                assert_eq!(available, vec!["eng", "osd"]);
+                assert!(hint.contains("tesseract-data-deu"));
+                assert!(hint.contains("tesseract-ocr-deu"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+        assert_eq!(runner.calls.borrow().len(), 1);
+    }
+
+    #[test]
+    fn missing_multiple_languages_are_deduplicated_and_all_reported() {
+        let (_dir, path) = temp_image();
+        let runner = ScriptedRunner::new(vec![languages(&["eng"])]);
+
+        let error = recognize_with(&runner, &request(path, "deu+spa+deu")).expect_err("missing");
+        match error {
+            OcrError::MissingLanguages {
+                missing,
+                available,
+                hint,
+            } => {
+                assert_eq!(missing, vec!["deu", "spa"]);
+                assert_eq!(available, vec!["eng"]);
+                assert!(hint.contains("tesseract-data-deu tesseract-data-spa"));
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn zero_installed_languages_reports_none_and_valid_install_hint() {
+        let (_dir, path) = temp_image();
+        let runner = ScriptedRunner::new(vec![Ok(command_output(
+            b"List of available languages in \"/tmp/tessdata\" (0):\n",
+            &[],
+            true,
+        ))]);
+
+        let error = recognize_with(&runner, &request(path, "eng")).expect_err("missing");
+        match error {
+            OcrError::MissingLanguages {
+                missing, available, ..
+            } => {
+                assert_eq!(missing, vec!["eng"]);
+                assert!(available.is_empty());
+            }
+            other => panic!("unexpected error: {other}"),
+        }
+    }
+
+    #[test]
+    fn language_list_parsing_handles_bom_blank_lines_bad_output_and_failures() {
+        assert_eq!(
+            parse_language_list("\u{feff}List of available languages (2):\r\neng\r\ndeu\r\n")
+                .expect("parsed"),
+            vec!["deu", "eng"]
+        );
+        assert_eq!(
+            parse_language_list("List of available languages (0):").expect("empty"),
+            Vec::<String>::new()
+        );
+        assert!(parse_language_list("garbage").is_err());
+
+        let (_dir, path) = temp_image();
+        let runner = ScriptedRunner::new(vec![Ok(command_output(b"", b"boom", false))]);
+        let error = recognize_with(&runner, &request(path, "eng")).expect_err("failed");
+        assert!(matches!(
+            error,
+            OcrError::Tool(ToolError::CommandFailed { .. })
         ));
     }
 }

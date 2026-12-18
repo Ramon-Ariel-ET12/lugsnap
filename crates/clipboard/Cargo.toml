@@ -7,5 +7,7 @@ description = "wl-copy clipboard adapter for lugsnap"
 
 [dependencies]
 lugsnap-application.workspace = true
+lugsnap-domain.workspace = true
+lugsnap-image.workspace = true
 lugsnap-platform-wayland.workspace = true
 lugsnap-process.workspace = true

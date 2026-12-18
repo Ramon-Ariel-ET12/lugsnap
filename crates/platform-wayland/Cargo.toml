@@ -6,6 +6,7 @@ rust-version.workspace = true
 description = "Wayland session detection and program lookup for lugsnap"
 
 [dependencies]
+lugsnap-process.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

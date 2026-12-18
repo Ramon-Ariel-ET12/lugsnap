@@ -115,7 +115,8 @@ pub fn run(args: OcrArgs, json: bool) -> Result<(), CliError> {
         Some(language) => language,
         None => {
             let loaded = lugsnap_config::load().map_err(CliError::from_config)?;
-            OcrLanguage::new(&loaded.config.ocr.language).map_err(|error| {
+            let configured = loaded.config.ocr_language_string();
+            OcrLanguage::new(&configured).map_err(|error| {
                 CliError::application(format!("invalid OCR language in config: {error}"))
             })?
         }

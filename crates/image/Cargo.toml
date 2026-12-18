@@ -1,0 +1,15 @@
+[package]
+name = "lugsnap-image"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "PNG and PPM image decoding, validation, and encoding for lugsnap"
+
+[dependencies]
+image.workspace = true
+lugsnap-application.workspace = true
+lugsnap-domain.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

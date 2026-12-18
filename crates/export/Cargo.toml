@@ -6,7 +6,11 @@ rust-version.workspace = true
 description = "File export adapter for captured lugsnap screenshots"
 
 [dependencies]
+chrono.workspace = true
 lugsnap-application.workspace = true
+lugsnap-domain.workspace = true
+lugsnap-image.workspace = true
+lugsnap-process.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

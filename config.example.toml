@@ -1,0 +1,79 @@
+# Example lugsnap configuration.
+# Copy to $XDG_CONFIG_HOME/lugsnap/config.toml (usually ~/.config/lugsnap/config.toml).
+# All keys shown here are the defaults unless noted otherwise.
+
+version = 1
+
+[desktop]
+# Open the editor fullscreen by default. --windowed overrides this.
+start_fullscreen = true
+
+[capture]
+# Ask the compositor to paint the cursor into captured frames.
+include_cursor = true
+# Capture all Wayland outputs and compose them in their real logical layout.
+# Set to false to capture only `preferred_output` (or the sole output).
+capture_all_outputs = true
+# Output connector name used when capture_all_outputs = false, e.g. "DP-1".
+# Leave empty/unset to require --monitor when multiple outputs exist.
+# preferred_output = "DP-1"
+
+[paths]
+# Default directory for captures/edited images. Empty resolves to
+# <XDG Pictures user dir>/Screenshoots using `xdg-user-dir PICTURES`, then
+# $XDG_CONFIG_HOME/user-dirs.dirs (or $HOME/.config/user-dirs.dirs), and
+# finally $HOME/Pictures/Screenshoots.
+output_dir = ""
+
+[files]
+# Local-time chrono filename pattern for default exports. Must render a single
+# safe filename: no `/`, `\`, path traversal, or control characters. Write `%%`
+# for a literal `%`. The default is fixed-width and sorts chronologically.
+filename_pattern = "%Y-%m-%d-%H-%M-%S"
+# Extension without a leading dot (ASCII letters/digits only). lugsnap always
+# writes PNG-encoded image data under this suffix.
+extension = "png"
+
+[editor]
+# Initial tool: select, crop, text, rectangle, ellipse, arrow, line, freehand, blur, pixelate.
+default_tool = "select"
+show_toolbar = true
+fit_image_on_open = true
+# When false, closing discards unsaved edits without asking.
+confirm_before_discarding = true
+
+[editor.shortcuts]
+# Every shortcut is user-configurable. Chords use optional Ctrl/Shift/Alt
+# modifiers plus a key; invalid chords and conflicts are rejected at startup.
+select = "V"
+crop = "X"
+detect_text = "O"
+text = "T"
+rectangle = "R"
+ellipse = "C"
+arrow = "A"
+line = "L"
+freehand = "D"
+blur = "B"
+pixelate = "P"
+undo = "Ctrl+Z"
+redo = "Ctrl+Shift+Z"
+save = "Ctrl+S"
+copy = "Ctrl+C"
+delete = "Delete"
+escape = "Escape"
+zoom_in = "+"
+zoom_out = "-"
+fit = "0"
+
+[ocr]
+# Disable to hide/disable text detection in the editor.
+enabled = true
+# Only the Tesseract 5 adapter is implemented.
+engine = "tesseract"
+# Tesseract language codes joined with "+" when recognizing.
+languages = ["eng"]
+
+[ui]
+# system follows Slint/Palette color scheme; dark and light force a theme.
+theme = "system"

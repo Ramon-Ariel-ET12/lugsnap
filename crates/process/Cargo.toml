@@ -7,3 +7,6 @@ description = "Safe external process execution for lugsnap infrastructure adapte
 
 [dependencies]
 thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

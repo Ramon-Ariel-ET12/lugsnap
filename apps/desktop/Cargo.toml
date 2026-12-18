@@ -3,13 +3,24 @@ name = "lugsnap-desktop"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-description = "Slint desktop viewer shell for lugsnap"
+description = "Slint screenshot editor for lugsnap"
 
 [[bin]]
 name = "lugsnap-desktop"
 path = "src/main.rs"
 
 [dependencies]
+clap.workspace = true
+lugsnap-application.workspace = true
+lugsnap-clipboard.workspace = true
+lugsnap-config.workspace = true
+lugsnap-domain.workspace = true
+lugsnap-editor.workspace = true
+lugsnap-export.workspace = true
+lugsnap-image.workspace = true
+lugsnap-ocr.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 slint.workspace = true
 thiserror.workspace = true
 

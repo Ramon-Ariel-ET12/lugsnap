@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use lugsnap_domain::{OcrDocument, OcrOptions};
+use lugsnap_domain::{EncodedImage, OcrDocument, OcrOptions};
 
 use crate::error::ApplicationError;
 use crate::ports::{Clipboard, OcrEngine, OcrRequest};
@@ -61,13 +61,37 @@ where
             copied: command.copy,
         })
     }
+
+    /// Recognizes text in an in-memory encoded image without requiring the
+    /// caller to create a temporary file.
+    pub fn recognize_encoded(
+        &self,
+        image: &EncodedImage,
+        options: OcrOptions,
+    ) -> Result<OcrDocument, ApplicationError> {
+        self.engine
+            .recognize_encoded(image, &options)
+            .map_err(Into::into)
+    }
+
+    /// Copies recognized text through the clipboard port.
+    pub fn copy_text(&self, text: &str) -> Result<(), ApplicationError> {
+        self.clipboard.copy_text(text).map_err(Into::into)
+    }
+
+    /// Lists language data names reported as installed by the engine.
+    pub fn available_languages(&self) -> Result<Vec<String>, ApplicationError> {
+        self.engine.available_languages().map_err(Into::into)
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use std::cell::RefCell;
 
-    use lugsnap_domain::{Confidence, OcrBlock, OcrLanguage, OcrLine, OcrWord, Rect};
+    use lugsnap_domain::{
+        Confidence, EncodedImage, OcrBlock, OcrLanguage, OcrLine, OcrOptions, OcrWord, Rect,
+    };
 
     use super::*;
     use crate::error::{ClipboardError, OcrError};
@@ -75,7 +99,17 @@ mod tests {
 
     struct MockEngine {
         requests: RefCell<Vec<OcrRequest>>,
+        encoded_requests: RefCell<Vec<(EncodedImage, OcrOptions)>>,
         fail: bool,
+    }
+
+    fn mock_document(language: &OcrLanguage) -> OcrDocument {
+        let rect = Rect::new(0, 0, 10, 10).expect("valid rectangle");
+        let confidence = Confidence::new(88.5).expect("valid confidence");
+        let word = OcrWord::new("lugsnap", rect, confidence);
+        let line = OcrLine::new("lugsnap", rect, confidence, vec![word]);
+        let block = OcrBlock::new("lugsnap", rect, confidence, vec![line]);
+        OcrDocument::new(language.clone(), vec![block])
     }
 
     impl OcrEngine for MockEngine {
@@ -84,15 +118,28 @@ mod tests {
             if self.fail {
                 return Err(OcrError::InvalidOutput("mock failure".to_owned()));
             }
-            let rect = Rect::new(0, 0, 10, 10).expect("valid rectangle");
-            let confidence = Confidence::new(88.5).expect("valid confidence");
-            let word = OcrWord::new("lugsnap", rect, confidence);
-            let line = OcrLine::new("lugsnap", rect, confidence, vec![word]);
-            let block = OcrBlock::new("lugsnap", rect, confidence, vec![line]);
-            Ok(OcrDocument::new(
-                request.options.language().clone(),
-                vec![block],
-            ))
+            Ok(mock_document(request.options.language()))
+        }
+
+        fn recognize_encoded(
+            &self,
+            image: &EncodedImage,
+            options: &OcrOptions,
+        ) -> Result<OcrDocument, OcrError> {
+            self.encoded_requests
+                .borrow_mut()
+                .push((image.clone(), options.clone()));
+            if self.fail {
+                return Err(OcrError::InvalidOutput("mock failure".to_owned()));
+            }
+            Ok(mock_document(options.language()))
+        }
+
+        fn available_languages(&self) -> Result<Vec<String>, OcrError> {
+            if self.fail {
+                return Err(OcrError::InvalidOutput("mock failure".to_owned()));
+            }
+            Ok(vec!["eng".to_owned(), "deu".to_owned(), "spa".to_owned()])
         }
     }
 
@@ -102,7 +149,7 @@ mod tests {
     }
 
     impl Clipboard for MockClipboard {
-        fn copy_image_png(&self, _png: &[u8]) -> Result<(), ClipboardError> {
+        fn copy_image(&self, _image: &lugsnap_domain::EncodedImage) -> Result<(), ClipboardError> {
             unreachable!("OCR tests do not copy images")
         }
 
@@ -124,6 +171,7 @@ mod tests {
         let (_dir, path) = temp_image();
         let engine = MockEngine {
             requests: RefCell::new(Vec::new()),
+            encoded_requests: RefCell::new(Vec::new()),
             fail: false,
         };
         let service = OcrService::new(engine, MockClipboard::default());
@@ -152,6 +200,7 @@ mod tests {
         let (_dir, path) = temp_image();
         let engine = MockEngine {
             requests: RefCell::new(Vec::new()),
+            encoded_requests: RefCell::new(Vec::new()),
             fail: false,
         };
         let service = OcrService::new(engine, MockClipboard::default());
@@ -169,10 +218,61 @@ mod tests {
     }
 
     #[test]
+    fn recognizes_encoded_image_through_engine_without_file() {
+        let engine = MockEngine {
+            requests: RefCell::new(Vec::new()),
+            encoded_requests: RefCell::new(Vec::new()),
+            fail: false,
+        };
+        let service = OcrService::new(engine, MockClipboard::default());
+        let image =
+            EncodedImage::new(lugsnap_domain::ImageFormat::Png, b"png".to_vec()).expect("image");
+        let language = OcrLanguage::new("spa").expect("language");
+
+        let document = service
+            .recognize_encoded(&image, OcrOptions::new(language.clone()))
+            .expect("encoded OCR succeeds");
+        assert_eq!(document.language(), &language);
+        assert_eq!(document.text(), "lugsnap");
+        let requests = service.engine.encoded_requests.borrow();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].0, image);
+        assert_eq!(requests[0].1.language(), &language);
+        assert!(service.engine.requests.borrow().is_empty());
+    }
+
+    #[test]
+    fn lists_available_languages_through_engine() {
+        let engine = MockEngine {
+            requests: RefCell::new(Vec::new()),
+            encoded_requests: RefCell::new(Vec::new()),
+            fail: false,
+        };
+        let service = OcrService::new(engine, MockClipboard::default());
+        assert_eq!(
+            service.available_languages().expect("languages"),
+            vec!["eng", "deu", "spa"]
+        );
+    }
+
+    #[test]
+    fn copies_text_through_clipboard_port() {
+        let engine = MockEngine {
+            requests: RefCell::new(Vec::new()),
+            encoded_requests: RefCell::new(Vec::new()),
+            fail: false,
+        };
+        let service = OcrService::new(engine, MockClipboard::default());
+        service.copy_text("recognized").expect("copy text");
+        assert_eq!(service.clipboard.texts.borrow().as_slice(), ["recognized"]);
+    }
+
+    #[test]
     fn engine_failure_is_propagated_without_copy() {
         let (_dir, path) = temp_image();
         let engine = MockEngine {
             requests: RefCell::new(Vec::new()),
+            encoded_requests: RefCell::new(Vec::new()),
             fail: true,
         };
         let service = OcrService::new(engine, MockClipboard::default());

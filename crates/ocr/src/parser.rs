@@ -1,189 +1,615 @@
-use std::collections::BTreeMap;
-use std::fmt::Display;
-use std::str::FromStr;
-
 use lugsnap_application::OcrError;
-use lugsnap_domain::{Confidence, OcrBlock, OcrDocument, OcrLanguage, OcrLine, OcrWord, Rect};
+use lugsnap_domain::{
+    Confidence, OcrBlock, OcrChar, OcrDocument, OcrLanguage, OcrLine, OcrWord, Rect,
+};
 
-const HEADER: [&str; 12] = [
-    "level",
-    "page_num",
-    "block_num",
-    "par_num",
-    "line_num",
-    "word_num",
-    "left",
-    "top",
-    "width",
-    "height",
-    "conf",
-    "text",
-];
-
-struct ParsedWord {
-    page: u32,
-    block: u32,
-    paragraph: u32,
-    line: u32,
-    word_number: u32,
-    word: OcrWord,
-}
-
-/// Parses Tesseract 5 TSV output into structured blocks, lines, and words.
-pub(crate) fn parse_tsv(language: OcrLanguage, input: &[u8]) -> Result<OcrDocument, OcrError> {
+/// Parses Tesseract 5 hOCR output with character boxes enabled
+/// (`-c hocr_char_boxes=1`) into blocks, lines, words, and characters.
+pub(crate) fn parse_hocr(language: OcrLanguage, input: &[u8]) -> Result<OcrDocument, OcrError> {
     let text = std::str::from_utf8(input)
-        .map_err(|_| OcrError::InvalidOutput("TSV output is not valid UTF-8".to_owned()))?;
-    let mut lines = text.lines();
-
-    let header = lines
-        .next()
-        .ok_or_else(|| OcrError::InvalidOutput("tesseract returned empty TSV output".to_owned()))?;
-    let header = header.trim_start_matches('\u{feff}');
-    let columns: Vec<&str> = header.split('\t').collect();
-    if columns.as_slice() != &HEADER[..] {
-        return Err(OcrError::InvalidOutput(format!(
-            "unexpected TSV header: expected {} columns, found {}",
-            HEADER.len(),
-            columns.len()
-        )));
+        .map_err(|_| OcrError::InvalidOutput("hOCR output is not valid UTF-8".to_owned()))?;
+    if text.trim().is_empty() {
+        return Err(invalid("tesseract returned empty hOCR output".to_owned()));
     }
 
-    let mut parsed = Vec::new();
-    for (index, line) in lines.enumerate() {
-        let line_number = index + 2;
-        if line.trim().is_empty() {
-            continue;
-        }
-
-        let fields: Vec<&str> = line.splitn(12, '\t').collect();
-        if fields.len() != 12 {
-            return Err(OcrError::InvalidOutput(format!(
-                "malformed TSV row at line {line_number}: expected 12 columns, found {}",
-                fields.len()
-            )));
-        }
-
-        let level: u32 = parse_column(fields[0], "level", line_number)?;
-        let page: u32 = parse_column(fields[1], "page_num", line_number)?;
-        let block: u32 = parse_column(fields[2], "block_num", line_number)?;
-        let paragraph: u32 = parse_column(fields[3], "par_num", line_number)?;
-        let line_num: u32 = parse_column(fields[4], "line_num", line_number)?;
-        let word_number: u32 = parse_column(fields[5], "word_num", line_number)?;
-        let left: i32 = parse_column(fields[6], "left", line_number)?;
-        let top: i32 = parse_column(fields[7], "top", line_number)?;
-        let width: u32 = parse_column(fields[8], "width", line_number)?;
-        let height: u32 = parse_column(fields[9], "height", line_number)?;
-        let conf: f64 = parse_column(fields[10], "conf", line_number)?;
-        if !conf.is_finite() {
-            return Err(invalid(format!(
-                "line {line_number}: confidence is not finite"
-            )));
-        }
-
-        if level != 5 {
-            continue;
-        }
-        if conf < 0.0 {
-            continue;
-        }
-        let word_text = fields[11].trim();
-        if word_text.is_empty() || width == 0 || height == 0 {
-            continue;
-        }
-        let Ok(rect) = Rect::new(left, top, width, height) else {
-            continue;
-        };
-        let confidence = Confidence::new(conf.clamp(0.0, 100.0) as f32)
-            .map_err(|error| invalid(format!("line {line_number}: invalid confidence: {error}")))?;
-
-        parsed.push(ParsedWord {
-            page,
-            block,
-            paragraph,
-            line: line_num,
-            word_number,
-            word: OcrWord::new(word_text, rect, confidence),
-        });
-    }
-
-    parsed.sort_by_key(|entry| {
-        (
-            entry.page,
-            entry.block,
-            entry.paragraph,
-            entry.line,
-            entry.word_number,
-        )
-    });
-
-    let mut line_groups: BTreeMap<(u32, u32, u32, u32), Vec<OcrWord>> = BTreeMap::new();
-    for entry in parsed {
-        line_groups
-            .entry((entry.page, entry.block, entry.paragraph, entry.line))
-            .or_default()
-            .push(entry.word);
-    }
-
-    let mut block_groups: BTreeMap<(u32, u32), Vec<OcrLine>> = BTreeMap::new();
-    for ((page, block, _paragraph, _line), words) in line_groups {
-        let line = build_line(words)?;
-        block_groups.entry((page, block)).or_default().push(line);
-    }
-
-    let mut blocks = Vec::with_capacity(block_groups.len());
-    for lines in block_groups.into_values() {
-        blocks.push(build_block(lines)?);
-    }
-
-    Ok(OcrDocument::new(language, blocks))
-}
-
-fn parse_column<T>(value: &str, column: &str, line_number: usize) -> Result<T, OcrError>
-where
-    T: FromStr,
-    T::Err: Display,
-{
-    value.parse::<T>().map_err(|error| {
-        invalid(format!(
-            "line {line_number}: invalid {column} `{value}`: {error}"
-        ))
-    })
+    let mut parser = HocrParser::new(language);
+    parser.consume(text)?;
+    parser.finish()
 }
 
 fn invalid(message: String) -> OcrError {
     OcrError::InvalidOutput(message)
 }
 
-fn build_line(words: Vec<OcrWord>) -> Result<OcrLine, OcrError> {
-    let rect = union_rects(words.iter().map(OcrWord::bounding_box))?
-        .ok_or_else(|| invalid("TSV line contained no usable words".to_owned()))?;
-    let confidence = mean_confidence(words.iter().map(OcrWord::confidence))?;
-    let text = words
-        .iter()
-        .map(OcrWord::text)
-        .collect::<Vec<_>>()
-        .join(" ");
-    Ok(OcrLine::new(text, rect, confidence, words))
+#[derive(Debug, Clone)]
+struct ParsedTag {
+    name: String,
+    class: String,
+    title: String,
+    self_closing: bool,
 }
 
-fn build_block(lines: Vec<OcrLine>) -> Result<OcrBlock, OcrError> {
-    let rect = union_rects(lines.iter().map(OcrLine::bounding_box))?
-        .ok_or_else(|| invalid("TSV block contained no usable lines".to_owned()))?;
-    let confidence = mean_confidence(
-        lines
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Element {
+    Block,
+    Paragraph,
+    Line,
+    Word,
+    Character,
+}
+
+#[derive(Debug)]
+struct BlockBuilder {
+    rect: Option<Rect>,
+    lines: Vec<OcrLine>,
+}
+
+#[derive(Debug)]
+struct LineBuilder {
+    rect: Option<Rect>,
+    words: Vec<OcrWord>,
+}
+
+#[derive(Debug)]
+struct WordBuilder {
+    rect: Option<Rect>,
+    confidence: Option<f32>,
+    characters: Vec<OcrChar>,
+    fallback_text: String,
+}
+
+#[derive(Debug)]
+struct CharBuilder {
+    rect: Option<Rect>,
+    confidence: Option<f32>,
+    text: String,
+}
+
+#[derive(Debug)]
+struct OpenTag {
+    name: String,
+    element: Option<Element>,
+}
+
+struct HocrParser {
+    language: OcrLanguage,
+    blocks: Vec<OcrBlock>,
+    block: Option<BlockBuilder>,
+    line: Option<LineBuilder>,
+    word: Option<WordBuilder>,
+    character: Option<CharBuilder>,
+    element_stack: Vec<OpenTag>,
+    saw_html: bool,
+    saw_page: bool,
+}
+
+impl HocrParser {
+    fn new(language: OcrLanguage) -> Self {
+        Self {
+            language,
+            blocks: Vec::new(),
+            block: None,
+            line: None,
+            word: None,
+            character: None,
+            element_stack: Vec::new(),
+            saw_html: false,
+            saw_page: false,
+        }
+    }
+
+    fn consume(&mut self, input: &str) -> Result<(), OcrError> {
+        let mut cursor = 0;
+        while cursor < input.len() {
+            let Some(open_rel) = input[cursor..].find('<') else {
+                self.on_text(&decode_entities(&input[cursor..]));
+                break;
+            };
+            let open = cursor + open_rel;
+            if open > cursor {
+                self.on_text(&decode_entities(&input[cursor..open]));
+            }
+            let rest = &input[open..];
+            if rest.starts_with("<!--") {
+                let Some(end) = rest.find("-->") else {
+                    return Err(invalid("unterminated hOCR comment".to_owned()));
+                };
+                cursor = open + end + 3;
+                continue;
+            }
+            if rest.starts_with("<![CDATA[") {
+                let Some(end) = rest.find("]]>") else {
+                    return Err(invalid("unterminated hOCR CDATA section".to_owned()));
+                };
+                cursor = open + end + 3;
+                continue;
+            }
+            if rest.starts_with("<!") || rest.starts_with("<?") {
+                let Some(end) = find_tag_end(rest) else {
+                    return Err(invalid("unterminated hOCR declaration".to_owned()));
+                };
+                cursor = open + end + 1;
+                continue;
+            }
+            let Some(end) = find_tag_end(rest) else {
+                return Err(invalid("unterminated hOCR tag".to_owned()));
+            };
+            let tag_body = &rest[1..end];
+            cursor = open + end + 1;
+            if let Some(stripped) = tag_body.strip_prefix('/') {
+                let name = stripped.trim().to_ascii_lowercase();
+                self.on_end(&name);
+            } else {
+                let tag = parse_tag(tag_body)?;
+                self.on_start(&tag)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn on_start(&mut self, tag: &ParsedTag) -> Result<(), OcrError> {
+        if tag.name == "html" {
+            self.saw_html = true;
+        }
+        let classes: Vec<&str> = tag.class.split_whitespace().collect();
+        let has_class = |names: &[&str]| classes.iter().any(|class| names.contains(class));
+        let element = if has_class(&["ocr_page", "ocrx_page"]) {
+            self.saw_page = true;
+            None
+        } else if has_class(&["ocr_carea", "ocrx_block", "ocr_block"]) {
+            Some(Element::Block)
+        } else if has_class(&["ocr_par"]) {
+            Some(Element::Paragraph)
+        } else if has_class(&["ocr_line", "ocrx_line", "ocr_textfloat"]) {
+            Some(Element::Line)
+        } else if has_class(&["ocrx_word", "ocr_word"]) {
+            Some(Element::Word)
+        } else if has_class(&["ocrx_cinfo", "ocr_char", "ocrx_char", "ocr_char_box"]) {
+            Some(Element::Character)
+        } else {
+            None
+        };
+
+        if tag.self_closing || is_void_tag(&tag.name) {
+            return Ok(());
+        }
+
+        match element {
+            Some(Element::Block) => {
+                self.finalize_line();
+                self.finalize_block()?;
+                self.block = Some(BlockBuilder {
+                    rect: parse_bbox(&tag.title, "bbox"),
+                    lines: Vec::new(),
+                });
+            }
+            Some(Element::Paragraph) => {
+                self.finalize_line();
+                self.finalize_block()?;
+                self.block = Some(BlockBuilder {
+                    rect: parse_bbox(&tag.title, "bbox"),
+                    lines: Vec::new(),
+                });
+            }
+            Some(Element::Line) => {
+                self.finalize_line();
+                if self.block.is_none() {
+                    self.block = Some(BlockBuilder {
+                        rect: None,
+                        lines: Vec::new(),
+                    });
+                }
+                self.line = Some(LineBuilder {
+                    rect: parse_bbox(&tag.title, "bbox"),
+                    words: Vec::new(),
+                });
+            }
+            Some(Element::Word) => {
+                self.finalize_word();
+                self.word = Some(WordBuilder {
+                    rect: parse_bbox(&tag.title, "bbox"),
+                    confidence: parse_number(&tag.title, "x_wconf")
+                        .map(|value| value.clamp(0.0, 100.0)),
+                    characters: Vec::new(),
+                    fallback_text: String::new(),
+                });
+            }
+            Some(Element::Character) => {
+                self.finalize_character();
+                self.character = Some(CharBuilder {
+                    rect: parse_bbox(&tag.title, "x_bboxes")
+                        .or_else(|| parse_bbox(&tag.title, "bbox")),
+                    confidence: parse_number(&tag.title, "x_conf")
+                        .or_else(|| parse_number(&tag.title, "x_wconf"))
+                        .map(|value| value.clamp(0.0, 100.0)),
+                    text: String::new(),
+                });
+            }
+            None => {}
+        }
+        self.element_stack.push(OpenTag {
+            name: tag.name.clone(),
+            element,
+        });
+        Ok(())
+    }
+
+    fn on_text(&mut self, text: &str) {
+        if let Some(character) = self.character.as_mut() {
+            character.text.push_str(text);
+        } else if let Some(word) = self.word.as_mut() {
+            word.fallback_text.push_str(text);
+        }
+    }
+
+    fn on_end(&mut self, name: &str) {
+        let Some(match_index) = self
+            .element_stack
             .iter()
-            .flat_map(|line| line.words().iter())
-            .map(OcrWord::confidence),
-    )?;
-    let text = lines
-        .iter()
-        .map(OcrLine::text)
-        .collect::<Vec<_>>()
-        .join("\n");
-    Ok(OcrBlock::new(text, rect, confidence, lines))
+            .rposition(|frame| frame.name == name)
+        else {
+            return;
+        };
+        while self.element_stack.len() > match_index {
+            let Some(frame) = self.element_stack.pop() else {
+                break;
+            };
+            match frame.element {
+                Some(Element::Character) => self.finalize_character(),
+                Some(Element::Word) => self.finalize_word(),
+                Some(Element::Line) => self.finalize_line(),
+                Some(Element::Paragraph) => {
+                    self.finalize_line();
+                    let _ = self.finalize_block();
+                }
+                Some(Element::Block) => {
+                    self.finalize_line();
+                    let _ = self.finalize_block();
+                }
+                None => {}
+            }
+        }
+    }
+
+    fn finalize_open_tags(&mut self) {
+        while let Some(frame) = self.element_stack.pop() {
+            match frame.element {
+                Some(Element::Character) => self.finalize_character(),
+                Some(Element::Word) => self.finalize_word(),
+                Some(Element::Line) => self.finalize_line(),
+                Some(Element::Paragraph) => {
+                    self.finalize_line();
+                    let _ = self.finalize_block();
+                }
+                Some(Element::Block) => {
+                    self.finalize_line();
+                    let _ = self.finalize_block();
+                }
+                None => {}
+            }
+        }
+    }
+
+    fn finalize_character(&mut self) {
+        let Some(character) = self.character.take() else {
+            return;
+        };
+        let Some(rect) = character.rect else {
+            return;
+        };
+        if rect.width() == 0 || rect.height() == 0 {
+            return;
+        }
+        let text = character.text.trim_matches('\n').trim_matches('\r');
+        if text.trim().is_empty() {
+            return;
+        }
+        let confidence = Confidence::new(character.confidence.unwrap_or(0.0).clamp(0.0, 100.0))
+            .unwrap_or(Confidence::ZERO);
+        if let Some(word) = self.word.as_mut() {
+            word.characters
+                .push(OcrChar::new(text.to_owned(), rect, confidence));
+        }
+    }
+
+    fn finalize_word(&mut self) {
+        self.finalize_character();
+        let Some(word) = self.word.take() else {
+            return;
+        };
+        if word.characters.is_empty() && word.fallback_text.trim().is_empty() {
+            return;
+        }
+        if self.block.is_none() {
+            self.block = Some(BlockBuilder {
+                rect: None,
+                lines: Vec::new(),
+            });
+        }
+        let rect = word
+            .rect
+            .or_else(|| union_rects(word.characters.iter().map(OcrChar::bounding_box)));
+        let Some(rect) = rect else {
+            return;
+        };
+        if rect.width() == 0 || rect.height() == 0 {
+            return;
+        }
+        let text = if word.characters.is_empty() {
+            word.fallback_text.trim().to_owned()
+        } else {
+            word.characters
+                .iter()
+                .map(OcrChar::text)
+                .collect::<String>()
+        };
+        if text.is_empty() {
+            return;
+        }
+        let confidence_value = word.confidence.unwrap_or_else(|| {
+            mean_confidence(word.characters.iter().map(OcrChar::confidence)).unwrap_or(0.0)
+        });
+        let confidence =
+            Confidence::new(confidence_value.clamp(0.0, 100.0)).unwrap_or(Confidence::ZERO);
+        let built = OcrWord::with_characters(text, rect, confidence, word.characters);
+        if self.line.is_none() {
+            self.line = Some(LineBuilder {
+                rect: None,
+                words: Vec::new(),
+            });
+        }
+        if let Some(line) = self.line.as_mut() {
+            line.words.push(built);
+        }
+    }
+
+    fn finalize_line(&mut self) {
+        self.finalize_word();
+        let Some(line) = self.line.take() else {
+            return;
+        };
+        if line.words.is_empty() {
+            return;
+        }
+        if self.block.is_none() {
+            self.block = Some(BlockBuilder {
+                rect: None,
+                lines: Vec::new(),
+            });
+        }
+        let rect = line
+            .rect
+            .or_else(|| union_rects(line.words.iter().map(OcrWord::bounding_box)));
+        let Some(rect) = rect else {
+            return;
+        };
+        let confidence_value =
+            mean_confidence(line.words.iter().map(OcrWord::confidence)).unwrap_or(0.0);
+        let confidence =
+            Confidence::new(confidence_value.clamp(0.0, 100.0)).unwrap_or(Confidence::ZERO);
+        let text = line
+            .words
+            .iter()
+            .map(OcrWord::text)
+            .collect::<Vec<_>>()
+            .join(" ");
+        let built = OcrLine::new(text, rect, confidence, line.words);
+        if let Some(block) = self.block.as_mut() {
+            block.lines.push(built);
+        }
+    }
+
+    fn finalize_block(&mut self) -> Result<(), OcrError> {
+        let Some(block) = self.block.take() else {
+            return Ok(());
+        };
+        if block.lines.is_empty() {
+            return Ok(());
+        }
+        let rect = block
+            .rect
+            .or_else(|| union_rects(block.lines.iter().map(OcrLine::bounding_box)));
+        let Some(rect) = rect else {
+            return Ok(());
+        };
+        let confidence_value = mean_confidence(
+            block
+                .lines
+                .iter()
+                .flat_map(|line| line.words().iter())
+                .map(OcrWord::confidence),
+        )
+        .unwrap_or(0.0);
+        let confidence =
+            Confidence::new(confidence_value.clamp(0.0, 100.0)).unwrap_or(Confidence::ZERO);
+        let text = block
+            .lines
+            .iter()
+            .map(OcrLine::text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        self.blocks
+            .push(OcrBlock::new(text, rect, confidence, block.lines));
+        Ok(())
+    }
+
+    fn finish(mut self) -> Result<OcrDocument, OcrError> {
+        if !self.element_stack.is_empty() {
+            self.finalize_open_tags();
+            return Err(invalid("hOCR output contains unclosed elements".to_owned()));
+        }
+        self.finalize_line();
+        self.finalize_block()?;
+        if !self.saw_html || !self.saw_page {
+            return Err(invalid(
+                "hOCR output is missing html/ocr_page structure".to_owned(),
+            ));
+        }
+        Ok(OcrDocument::new(self.language, self.blocks))
+    }
 }
 
-fn union_rects(rects: impl Iterator<Item = Rect>) -> Result<Option<Rect>, OcrError> {
+fn is_void_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "meta"
+            | "link"
+            | "br"
+            | "hr"
+            | "img"
+            | "input"
+            | "area"
+            | "base"
+            | "col"
+            | "embed"
+            | "param"
+            | "source"
+            | "track"
+            | "wbr"
+    )
+}
+
+fn find_tag_end(input: &str) -> Option<usize> {
+    let mut quote: Option<u8> = None;
+    for (index, byte) in input.bytes().enumerate().skip(1) {
+        match quote {
+            Some(active) if byte == active => quote = None,
+            Some(_) => {}
+            None if byte == b'\'' || byte == b'"' => quote = Some(byte),
+            None if byte == b'>' => return Some(index),
+            None => {}
+        }
+    }
+    None
+}
+
+fn parse_tag(body: &str) -> Result<ParsedTag, OcrError> {
+    let trimmed = body.trim();
+    let self_closing = trimmed.ends_with('/');
+    let trimmed = trimmed.strip_suffix('/').unwrap_or(trimmed).trim();
+    let bytes = trimmed.as_bytes();
+    let mut cursor = 0;
+    while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
+        cursor += 1;
+    }
+    if cursor == 0 {
+        return Err(invalid("empty hOCR tag".to_owned()));
+    }
+    let name = trimmed[..cursor].to_ascii_lowercase();
+    let mut class = String::new();
+    let mut title = String::new();
+    while cursor < bytes.len() {
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        if cursor >= bytes.len() {
+            break;
+        }
+        let key_start = cursor;
+        while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() && bytes[cursor] != b'='
+        {
+            cursor += 1;
+        }
+        let key = trimmed[key_start..cursor].to_ascii_lowercase();
+        while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+            cursor += 1;
+        }
+        let value = if cursor < bytes.len() && bytes[cursor] == b'=' {
+            cursor += 1;
+            while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
+                cursor += 1;
+            }
+            if cursor < bytes.len() && (bytes[cursor] == b'\'' || bytes[cursor] == b'"') {
+                let quote = bytes[cursor];
+                cursor += 1;
+                let start = cursor;
+                while cursor < bytes.len() && bytes[cursor] != quote {
+                    cursor += 1;
+                }
+                let value = trimmed[start..cursor].to_owned();
+                if cursor < bytes.len() {
+                    cursor += 1;
+                }
+                value
+            } else {
+                let start = cursor;
+                while cursor < bytes.len() && !bytes[cursor].is_ascii_whitespace() {
+                    cursor += 1;
+                }
+                trimmed[start..cursor].to_owned()
+            }
+        } else {
+            String::new()
+        };
+        if key == "class" {
+            class = value;
+        } else if key == "title" {
+            title = decode_entities(&value);
+        }
+    }
+    Ok(ParsedTag {
+        name,
+        class,
+        title,
+        self_closing,
+    })
+}
+
+fn parse_bbox(title: &str, key: &str) -> Option<Rect> {
+    let value = title_value(title, key)?;
+    let numbers: Vec<f64> = value
+        .split_whitespace()
+        .filter_map(|part| part.parse::<f64>().ok())
+        .collect();
+    if numbers.len() != 4 || numbers.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let left = numbers[0].round();
+    let top = numbers[1].round();
+    let right = numbers[2].round();
+    let bottom = numbers[3].round();
+    if left < f64::from(i32::MIN)
+        || left > f64::from(i32::MAX)
+        || top < f64::from(i32::MIN)
+        || top > f64::from(i32::MAX)
+        || right < left
+        || bottom < top
+    {
+        return None;
+    }
+    Rect::new(
+        left as i32,
+        top as i32,
+        (right - left).round().max(0.0) as u32,
+        (bottom - top).round().max(0.0) as u32,
+    )
+    .ok()
+}
+
+fn parse_number(title: &str, key: &str) -> Option<f32> {
+    let value = title_value(title, key)?;
+    let parsed = value.trim().parse::<f32>().ok()?;
+    parsed.is_finite().then_some(parsed)
+}
+
+fn title_value<'a>(title: &'a str, key: &str) -> Option<&'a str> {
+    for part in title.split(';') {
+        let trimmed = part.trim();
+        let Some(space) = trimmed.find(char::is_whitespace) else {
+            continue;
+        };
+        let (name, rest) = trimmed.split_at(space);
+        if name.eq_ignore_ascii_case(key) {
+            let value = rest.trim();
+            if !value.is_empty() {
+                return Some(value);
+            }
+        }
+    }
+    None
+}
+
+fn union_rects(rects: impl Iterator<Item = Rect>) -> Option<Rect> {
     let mut bounds: Option<(i64, i64, i64, i64)> = None;
     for rect in rects {
         let left = i64::from(rect.x());
@@ -200,24 +626,17 @@ fn union_rects(rects: impl Iterator<Item = Rect>) -> Result<Option<Rect>, OcrErr
             None => (left, top, right, bottom),
         });
     }
-
-    let Some((left, top, right, bottom)) = bounds else {
-        return Ok(None);
-    };
-    let x = i32::try_from(left)
-        .map_err(|_| invalid("TSV bounding box x coordinate overflowed".to_owned()))?;
-    let y = i32::try_from(top)
-        .map_err(|_| invalid("TSV bounding box y coordinate overflowed".to_owned()))?;
-    let width = u32::try_from(right - left)
-        .map_err(|_| invalid("TSV bounding box width overflowed".to_owned()))?;
-    let height = u32::try_from(bottom - top)
-        .map_err(|_| invalid("TSV bounding box height overflowed".to_owned()))?;
-    let rect = Rect::new(x, y, width, height)
-        .map_err(|error| invalid(format!("invalid TSV bounding box: {error}")))?;
-    Ok(Some(rect))
+    let (left, top, right, bottom) = bounds?;
+    Rect::new(
+        i32::try_from(left).ok()?,
+        i32::try_from(top).ok()?,
+        u32::try_from(right - left).ok()?,
+        u32::try_from(bottom - top).ok()?,
+    )
+    .ok()
 }
 
-fn mean_confidence(confidences: impl Iterator<Item = Confidence>) -> Result<Confidence, OcrError> {
+fn mean_confidence(confidences: impl Iterator<Item = Confidence>) -> Option<f32> {
     let mut sum = 0.0_f64;
     let mut count = 0_u32;
     for confidence in confidences {
@@ -225,19 +644,67 @@ fn mean_confidence(confidences: impl Iterator<Item = Confidence>) -> Result<Conf
         count += 1;
     }
     if count == 0 {
-        return Err(invalid("TSV aggregate contained no confidences".to_owned()));
+        return None;
     }
-    let mean = (sum / f64::from(count)).clamp(0.0, 100.0) as f32;
-    Confidence::new(mean).map_err(|error| invalid(format!("invalid aggregate confidence: {error}")))
+    Some((sum / f64::from(count)).clamp(0.0, 100.0) as f32)
+}
+
+fn decode_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_owned();
+    }
+    let mut result = String::with_capacity(input.len());
+    let mut cursor = 0;
+    while cursor < input.len() {
+        let Some(rel) = input[cursor..].find('&') else {
+            result.push_str(&input[cursor..]);
+            break;
+        };
+        let amp = cursor + rel;
+        result.push_str(&input[cursor..amp]);
+        let Some(semi_rel) = input[amp..].find(';') else {
+            result.push_str(&input[amp..]);
+            break;
+        };
+        let semi = amp + semi_rel;
+        let entity = &input[amp + 1..semi];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some('\u{00a0}'),
+            value if value.starts_with('#') => decode_numeric_entity(value),
+            _ => None,
+        };
+        if let Some(decoded) = decoded {
+            result.push(decoded);
+            cursor = semi + 1;
+        } else {
+            result.push('&');
+            cursor = amp + 1;
+        }
+    }
+    result
+}
+
+fn decode_numeric_entity(value: &str) -> Option<char> {
+    let number = value.strip_prefix('#')?;
+    let code = if let Some(hex) = number
+        .strip_prefix('x')
+        .or_else(|| number.strip_prefix('X'))
+    {
+        u32::from_str_radix(hex, 16).ok()?
+    } else {
+        number.parse::<u32>().ok()?
+    };
+    char::from_u32(code)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn header() -> String {
-        HEADER.join("\t")
-    }
 
     fn lang() -> OcrLanguage {
         OcrLanguage::new("eng").expect("valid language")
@@ -247,152 +714,195 @@ mod tests {
         Rect::new(x, y, width, height).expect("valid rect")
     }
 
-    fn fixture() -> String {
-        let mut tsv = header();
-        tsv.push('\n');
-        // Non-word rows are skipped.
-        tsv.push_str("1\t1\t0\t0\t0\t0\t0\t0\t300\t200\t-1\t\n");
-        tsv.push_str("4\t1\t1\t1\t1\t0\t10\t20\t70\t13\t-1\tHello world\n");
-        tsv.push_str("5\t1\t1\t1\t1\t1\t10\t20\t30\t12\t90.0\tHello\n");
-        tsv.push_str("5\t1\t1\t1\t1\t2\t45\t21\t35\t12\t80.0\tworld\n");
-        tsv.push_str("5\t1\t1\t1\t2\t1\t10\t40\t40\t10\t70.0\tagain\n");
-        tsv.push_str("4\t1\t2\t1\t1\t0\t100\t50\t50\t12\t-1\tSecond\n");
-        tsv.push_str("5\t1\t2\t1\t1\t1\t100\t50\t50\t12\t60.0\tSecond\n");
-        tsv
+    fn hocr(body: &str) -> String {
+        format!(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<html xmlns=\"http://www.w3.org/1999/xhtml\">\n<body>\n<div class='ocr_page' id='page_1' title='bbox 0 0 300 200'>\n{body}\n</div>\n</body>\n</html>\n"
+        )
     }
 
     #[test]
-    fn builds_blocks_lines_and_words_in_order() {
-        let document = parse_tsv(lang(), fixture().as_bytes()).expect("parse succeeds");
-
+    fn parses_blocks_lines_words_and_character_boxes_in_order() {
+        let input = hocr(
+            r#"<div class='ocr_carea' id='block_1_1' title="bbox 28 34 511 149">
+  <p class='ocr_par' title="bbox 28 34 511 149">
+   <span class='ocr_line' title="bbox 30 34 435 91">
+    <span class='ocrx_word' id='word_1_1' title='bbox 30 34 169 80; x_wconf 91'>
+     <span class='ocrx_cinfo' title='x_bboxes 30 36 62 79; x_conf 98.8'>H</span>
+     <span class='ocrx_cinfo' title='x_bboxes 71 46 101 80; x_conf 99.0'>e</span>
+     <span class='ocrx_cinfo' title='x_bboxes 110 34 115 79; x_conf 99.0'>l</span>
+     <span class='ocrx_cinfo' title='x_bboxes 126 34 131 79; x_conf 99.0'>l</span>
+     <span class='ocrx_cinfo' title='x_bboxes 139 46 169 80; x_conf 99.0'>o</span>
+    </span>
+    <span class='ocrx_word' title='bbox 197 36 435 91; x_wconf 89'>
+     <span class='ocrx_cinfo' title='x_bboxes 197 36 223 79; x_conf 94.5'>L</span>
+     <span class='ocrx_cinfo' title='x_bboxes 228 47 255 80; x_conf 94.6'>u</span>
+    </span>
+   </span>
+   <span class='ocr_line' title="bbox 28 103 511 149">
+    <span class='ocrx_word' title='bbox 28 103 234 149; x_wconf 91'>
+     <span class='ocrx_cinfo' title='x_bboxes 28 104 58 149; x_conf 93.0'>S</span>
+     <span class='ocrx_cinfo' title='x_bboxes 64 115 94 149; x_conf 93.1'>e</span>
+    </span>
+   </span>
+  </p>
+ </div>
+ <div class='ocr_carea' id='block_1_2' title="bbox 10 10 30 20">
+  <span class='ocr_line' title="bbox 10 10 30 20">
+   <span class='ocrx_word' title='bbox 10 10 30 20; x_wconf 60'>
+    <span class='ocrx_cinfo' title='x_bboxes 10 10 20 20; x_conf 60'>O</span>
+   </span>
+  </span>
+ </div>"#,
+        );
+        let document = parse_hocr(lang(), input.as_bytes()).expect("parse");
         assert_eq!(document.language(), &lang());
-        assert_eq!(document.text(), "Hello world\nagain\nSecond");
-
-        let blocks = document.blocks();
-        assert_eq!(blocks.len(), 2);
-
-        let first = &blocks[0];
-        assert_eq!(first.text(), "Hello world\nagain");
-        assert_eq!(first.bounding_box(), rect(10, 20, 70, 30));
-        assert!((first.confidence().value() - 80.0).abs() < 0.001);
+        assert_eq!(document.text(), "Hello Lu\nSe\nO");
+        assert_eq!(document.blocks().len(), 2);
+        let first = &document.blocks()[0];
+        assert_eq!(first.text(), "Hello Lu\nSe");
+        assert_eq!(first.bounding_box(), rect(28, 34, 483, 115));
         assert_eq!(first.lines().len(), 2);
-
-        let hello_line = &first.lines()[0];
-        assert_eq!(hello_line.text(), "Hello world");
-        assert_eq!(hello_line.bounding_box(), rect(10, 20, 70, 13));
-        assert!((hello_line.confidence().value() - 85.0).abs() < 0.001);
-        assert_eq!(hello_line.words().len(), 2);
-        assert_eq!(hello_line.words()[0].text(), "Hello");
-        assert_eq!(hello_line.words()[1].text(), "world");
-        assert_eq!(hello_line.words()[0].bounding_box(), rect(10, 20, 30, 12));
-
-        let second_line = &first.lines()[1];
-        assert_eq!(second_line.text(), "again");
-        assert_eq!(second_line.bounding_box(), rect(10, 40, 40, 10));
-
-        let second = &blocks[1];
-        assert_eq!(second.text(), "Second");
-        assert_eq!(second.bounding_box(), rect(100, 50, 50, 12));
-        assert!((second.confidence().value() - 60.0).abs() < 0.001);
+        let line = &first.lines()[0];
+        assert_eq!(line.bounding_box(), rect(30, 34, 405, 57));
+        assert!((line.confidence().value() - 90.0).abs() < 0.01);
+        let word = &line.words()[0];
+        assert_eq!(word.text(), "Hello");
+        assert_eq!(word.bounding_box(), rect(30, 34, 139, 46));
+        assert_eq!(word.confidence().value(), 91.0);
+        let chars = word.characters();
+        assert_eq!(chars.len(), 5);
+        assert_eq!(chars[0].text(), "H");
+        assert_eq!(chars[0].bounding_box(), rect(30, 36, 32, 43));
+        assert_eq!(chars[2].bounding_box(), rect(110, 34, 5, 45));
+        assert!((chars[0].confidence().value() - 98.8).abs() < 0.01);
+        assert!(
+            chars[0]
+                .bounding_box()
+                .width()
+                .abs_diff(chars[2].bounding_box().width())
+                > 1
+        );
+        let second = &first.lines()[1];
+        assert_eq!(second.text(), "Se");
+        assert_eq!(second.words()[0].text(), "Se");
+        assert_eq!(second.words()[0].characters().len(), 2);
+        assert_eq!(document.blocks()[1].text(), "O");
     }
 
     #[test]
-    fn header_only_is_empty_document() {
-        let document =
-            parse_tsv(lang(), format!("{}\n", header()).as_bytes()).expect("empty result parses");
+    fn handles_entities_unicode_and_attribute_quotes() {
+        let input = hocr(
+            r#"<div class='ocr_carea'><span class='ocr_line' title="bbox 0 0 100 20">
+<span class='ocrx_word' title="bbox 0 0 100 20; x_wconf 88">
+<span class="ocrx_cinfo" title="x_bboxes 0 0 20 20; x_conf 99">&#xE9;</span>
+<span class='ocrx_cinfo' title='x_bboxes 20 0 35 20; x_conf 98'>&amp;</span>
+<span class='ocrx_cinfo' title='x_bboxes 35 0 45 20; x_conf 97'>&lt;</span>
+<span class='ocrx_cinfo' title='x_bboxes 45 0 65 20; x_conf 96'>你</span>
+<span class='ocrx_cinfo' title='x_bboxes 65 0 70 20; x_conf 95'>,</span>
+</span></span></div>"#,
+        );
+        let document = parse_hocr(lang(), input.as_bytes()).expect("parse");
+        assert_eq!(document.text(), "é&<你,");
+        let word = &document.blocks()[0].lines()[0].words()[0];
+        assert_eq!(word.characters().len(), 5);
+        assert_eq!(word.characters()[0].text(), "é");
+        assert_eq!(word.characters()[3].text(), "你");
+        assert_eq!(word.characters()[4].text(), ",");
+        assert_eq!(word.characters()[4].bounding_box(), rect(65, 0, 5, 20));
+    }
 
+    #[test]
+    fn falls_back_to_word_text_when_character_spans_are_absent() {
+        let input = hocr(
+            r#"<div class='ocr_carea'><span class='ocr_line' title="bbox 5 5 60 20">
+<span class='ocrx_word' title='bbox 5 5 60 20; x_wconf 77'>Lé&amp;gacy</span>
+</span></div>"#,
+        );
+        let document = parse_hocr(lang(), input.as_bytes()).expect("parse");
+        assert_eq!(document.text(), "Lé&gacy");
+        let word = &document.blocks()[0].lines()[0].words()[0];
+        assert!(word.characters().is_empty());
+        assert_eq!(word.bounding_box(), rect(5, 5, 55, 15));
+    }
+
+    #[test]
+    fn returns_empty_document_for_header_only_and_rejects_garbage() {
+        let empty = hocr("");
+        let document = parse_hocr(lang(), empty.as_bytes()).expect("empty");
         assert!(document.blocks().is_empty());
         assert_eq!(document.text(), "");
-    }
-
-    #[test]
-    fn rejects_empty_missing_and_wrong_header() {
-        for input in ["", "not a header\n", "level\tpage_num\n"] {
-            let error = parse_tsv(lang(), input.as_bytes()).expect_err("must fail");
+        for bad in [
+            "",
+            "not html",
+            "<html><body>no page</body></html>",
+            "<html><div class='ocr_page'><span class='ocrx_word' title='bbox 0 0 10 10'>x",
+        ] {
             assert!(
-                matches!(error, OcrError::InvalidOutput(_)),
-                "input `{input}`"
+                matches!(
+                    parse_hocr(lang(), bad.as_bytes()),
+                    Err(OcrError::InvalidOutput(_))
+                ),
+                "input `{bad}` should fail"
             );
         }
-    }
-
-    #[test]
-    fn rejects_malformed_rows() {
-        let short_row = format!("{}\n5\t1\t1\n", header());
-        let bad_number = format!("{}\n5\tx\t1\t1\t1\t1\t0\t0\t10\t10\t90\text\n", header());
-
         assert!(matches!(
-            parse_tsv(lang(), short_row.as_bytes()),
-            Err(OcrError::InvalidOutput(_))
-        ));
-        assert!(matches!(
-            parse_tsv(lang(), bad_number.as_bytes()),
+            parse_hocr(lang(), &[0xff, 0xfe]),
             Err(OcrError::InvalidOutput(_))
         ));
     }
 
     #[test]
-    fn skips_negative_confidence_empty_text_and_zero_size_words() {
-        let tsv = format!(
-            "{}\n5\t1\t1\t1\t1\t1\t10\t20\t30\t12\t-5\tbad\n5\t1\t1\t1\t1\t2\t10\t20\t30\t12\t90.0\t   \n5\t1\t1\t1\t1\t3\t10\t20\t0\t12\t90.0\tempty\n5\t1\t1\t1\t1\t4\t10\t20\t30\t12\t90.0\tvalid\n",
-            header()
+    fn skips_invalid_boxes_and_clamps_confidence() {
+        let input = hocr(
+            r#"<div class='ocr_carea'><span class='ocr_line' title="bbox 0 0 100 20">
+<span class='ocrx_word' title='bbox 0 0 100 20; x_wconf 150'>
+<span class='ocrx_cinfo' title='x_bboxes 0 0 0 20; x_conf 99'>x</span>
+<span class='ocrx_cinfo' title='x_bboxes 10 0 30 20; x_conf 99'>y</span>
+</span>
+<span class='ocrx_word' title='bbox 0 0 100 20; x_wconf 80'>   </span>
+</span></div>"#,
         );
-
-        let document = parse_tsv(lang(), tsv.as_bytes()).expect("parse succeeds");
-
-        assert_eq!(document.text(), "valid");
-        assert_eq!(document.blocks()[0].lines()[0].words().len(), 1);
+        let document = parse_hocr(lang(), input.as_bytes()).expect("parse");
+        assert_eq!(document.text(), "y");
+        let word = &document.blocks()[0].lines()[0].words()[0];
+        assert_eq!(word.confidence().value(), 100.0);
+        assert_eq!(word.characters().len(), 1);
     }
 
     #[test]
-    fn clamps_out_of_range_confidence() {
-        let tsv = format!(
-            "{}\n5\t1\t1\t1\t1\t1\t0\t0\t10\t10\t150.0\tclamped\n",
-            header()
+    fn splits_paragraphs_into_blocks_and_ignores_unknown_wrappers() {
+        let input = hocr(
+            r#"<div class='ocr_carea' title="bbox 0 0 100 80">
+<p class='ocr_par' title="bbox 0 0 100 30">
+<span class='ocr_line' title="bbox 0 0 100 20">
+<span class='ocrx_word' title='bbox 0 0 100 20; x_wconf 90'><strong><span class='ocrx_cinfo' title='x_bboxes 0 0 20 20; x_conf 99'>A</span><span class='ocrx_cinfo' title='x_bboxes 21 0 40 20; x_conf 98'>B</span></strong></span>
+</span>
+</p>
+<p class='ocr_par' title="bbox 0 50 100 80">
+<span class='ocr_line' title="bbox 0 50 100 70">
+<span class='ocrx_word' title='bbox 0 50 40 70; x_wconf 88'><span class='ocrx_cinfo' title='x_bboxes 0 50 20 70; x_conf 97'>C</span></span>
+</span>
+</p>
+</div>"#,
         );
-
-        let document = parse_tsv(lang(), tsv.as_bytes()).expect("parse succeeds");
-
-        assert_eq!(document.blocks()[0].confidence().value(), 100.0);
+        let document = parse_hocr(lang(), input.as_bytes()).expect("parse");
+        assert_eq!(document.blocks().len(), 2);
+        assert_eq!(document.blocks()[0].text(), "AB");
+        assert_eq!(document.blocks()[1].text(), "C");
+        assert_eq!(
+            document.blocks()[0].lines()[0].words()[0]
+                .characters()
+                .len(),
+            2
+        );
     }
 
     #[test]
-    fn accepts_windows_line_endings() {
-        let tsv = format!(
-            "{}\r\n5\t1\t1\t1\t1\t1\t0\t0\t10\t10\t90.0\tline\r\n",
-            header()
+    fn accepts_windows_line_endings_and_uppercase_entities() {
+        let input = hocr(
+            "<div class='ocr_carea'><span class='ocr_line' title='bbox 0 0 20 10'><span class='ocrx_word' title='bbox 0 0 20 10; x_wconf 70'>A&#X42;</span></span></div>\r\n",
         );
-
-        let document = parse_tsv(lang(), tsv.as_bytes()).expect("parse succeeds");
-        assert_eq!(document.text(), "line");
-    }
-
-    #[test]
-    fn sorts_unsorted_rows_and_groups_separate_paragraphs() {
-        let tsv = format!(
-            "{}\n\
-             5\t1\t1\t2\t1\t1\t0\t100\t20\t10\t80.0\tsecond\n\
-             5\t1\t1\t1\t2\t1\t0\t40\t20\t10\t70.0\tlower\n\
-             5\t1\t1\t1\t1\t2\t30\t20\t20\t10\t90.0\tupper\n\
-             5\t1\t1\t1\t1\t1\t0\t20\t20\t10\t90.0\tfirst\n",
-            header()
-        );
-
-        let document = parse_tsv(lang(), tsv.as_bytes()).expect("parse succeeds");
-
-        assert_eq!(document.text(), "first upper\nlower\nsecond");
-        let lines = document.blocks()[0].lines();
-        assert_eq!(lines.len(), 3);
-        assert_eq!(lines[0].words()[0].text(), "first");
-        assert_eq!(lines[0].words()[1].text(), "upper");
-        assert_eq!(lines[1].text(), "lower");
-        assert_eq!(lines[2].text(), "second");
-        assert_eq!(lines[0].bounding_box(), rect(0, 20, 50, 10));
-    }
-
-    #[test]
-    fn rejects_non_utf8_output() {
-        let error = parse_tsv(lang(), &[0xff, 0xfe]).expect_err("must fail");
-        assert!(matches!(error, OcrError::InvalidOutput(_)));
+        let document = parse_hocr(lang(), input.as_bytes()).expect("parse");
+        assert_eq!(document.text(), "AB");
     }
 }

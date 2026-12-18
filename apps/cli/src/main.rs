@@ -4,13 +4,14 @@
 
 mod cli;
 mod commands;
+mod editor_settings;
 mod error;
 mod logging;
 mod output;
 
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::{CommandFactory, Parser};
 
 use crate::cli::Cli;
 use crate::error::CliError;
@@ -20,7 +21,17 @@ fn main() -> ExitCode {
     let json = cli.json;
     logging::init(cli.verbose, cli.quiet);
 
-    match run(cli) {
+    let Some(command) = cli.command else {
+        let mut command = Cli::command();
+        if let Err(error) = command.print_help() {
+            eprintln!("error: {error}");
+            return ExitCode::FAILURE;
+        }
+        println!();
+        return ExitCode::SUCCESS;
+    };
+
+    match run(command, json) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             error.report(json);
@@ -29,12 +40,13 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(cli: Cli) -> Result<(), CliError> {
-    match cli.command {
-        cli::Command::Capture(args) => commands::capture::run(args, cli.json),
-        cli::Command::Ocr(args) => commands::ocr::run(args, cli.json),
-        cli::Command::Info => commands::info::run(cli.json),
-        cli::Command::Config => commands::config::run(cli.json),
+fn run(command: cli::Command, json: bool) -> Result<(), CliError> {
+    match command {
+        cli::Command::Capture(args) => commands::capture::run(args, json),
+        cli::Command::Open(args) => commands::open::run(args, json),
+        cli::Command::Ocr(args) => commands::ocr::run(args, json),
+        cli::Command::Info => commands::info::run(json),
+        cli::Command::Config(args) => commands::config::run(args, json),
         cli::Command::Completion(args) => commands::completion::run(args),
     }
 }

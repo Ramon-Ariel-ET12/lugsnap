@@ -1,286 +1,1708 @@
-// lugsnap desktop viewer shell.
+// lugsnap desktop editor UI.
 //
-// This milestone provides a real image-loading viewer and the visual/theme
-// foundation for future editor features. It deliberately does not expose
-// annotation, OCR overlay, or export controls that are not implemented yet.
+// The Slint layer only renders state, routes pointer/focus events, and shows
+// values computed by the Rust controller. All document, crop, text, shape,
+// popup, OCR, export, and clipboard logic lives in Rust.
 
-export global Theme {
-    out property <color> background: #0f1216;
-    out property <color> surface: #171c22;
-    out property <color> surface-raised: #202730;
-    out property <color> border: #2d3642;
-    out property <color> text: #e9eef5;
-    out property <color> text-muted: #96a3b5;
-    out property <color> accent: #65b3ff;
-    out property <length> spacing-small: 6px;
-    out property <length> spacing: 12px;
-    out property <length> spacing-large: 20px;
-    out property <length> radius: 8px;
+import { Palette } from "std-widgets.slint";
+import { Theme, Metrics } from "tokens.slint";
+export { Theme, Metrics } from "tokens.slint";
+
+export struct PopupMenuItem {
+    label: string,
+    action: string,
+    enabled: bool,
+    destructive: bool,
+    index: int,
+}
+
+component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> tooltip;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <bool> filled: false;
+    callback clicked();
+    callback hover-changed(bool, string);
+
+    width: Metrics.icon-button-size;
+    height: Metrics.icon-button-size;
+    border-radius: Metrics.radius-sm;
+    border-width: Metrics.border-width;
+    border-color: root.active ? Theme.accent : transparent;
+    background: root.active ? Theme.accent : (root.enabled && touch.has-hover ? Theme.hover : transparent);
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    Path {
+        x: (root.width - Metrics.icon-box-size) / 2;
+        y: (root.height - Metrics.icon-box-size) / 2;
+        width: Metrics.icon-box-size;
+        height: Metrics.icon-box-size;
+        viewbox-x: 0;
+        viewbox-y: 0;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: root.icon;
+        fill: root.filled ? (root.active ? Theme.accent-text : Theme.text) : transparent;
+        stroke: root.filled ? transparent : (root.active ? Theme.accent-text : Theme.text);
+        stroke-width: 1.8px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+    }
+}
+
+component TextButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <bool> danger: false;
+    callback clicked();
+
+    height: Metrics.control-height;
+    width: max(Metrics.text-button-min-width, label-text.preferred-width + Metrics.space-4);
+    border-radius: Metrics.radius-sm;
+    border-width: Metrics.border-width;
+    border-color: root.active ? Theme.accent : Theme.border;
+    background: root.active ? Theme.accent : (root.enabled && touch.has-hover ? Theme.hover : Theme.toolbar);
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    label-text := Text {
+        text: root.label;
+        color: root.active ? Theme.accent-text : (root.danger ? Theme.danger : Theme.text);
+        font-size: Metrics.font-control;
+        font-weight: Metrics.weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+}
+
+component OptionIconButton inherits Rectangle {
+    in property <string> icon;
+    in property <bool> active: false;
+    in property <bool> filled: false;
+    in property <string> tooltip: "";
+    callback clicked();
+    callback hover-changed(bool, string);
+
+    width: Metrics.icon-button-size;
+    height: Metrics.option-slot-height;
+
+    visual := Rectangle {
+        x: (parent.width - Metrics.bottom-control-size) / 2;
+        y: Metrics.option-slot-height - Metrics.bottom-control-size;
+        width: Metrics.bottom-control-size;
+        height: Metrics.bottom-control-size;
+        border-radius: Metrics.radius-xs;
+        border-width: Metrics.border-width;
+        border-color: root.active ? Theme.accent : transparent;
+        background: root.active ? Theme.accent : (touch.has-hover ? Theme.hover : transparent);
+
+        Path {
+            x: (parent.width - Metrics.icon-box-size) / 2;
+            y: (parent.height - Metrics.icon-box-size) / 2;
+            width: Metrics.icon-box-size;
+            height: Metrics.icon-box-size;
+            viewbox-x: 0;
+            viewbox-y: 0;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: root.icon;
+            fill: root.filled ? (root.active ? Theme.accent-text : Theme.text) : transparent;
+            stroke: root.filled ? transparent : (root.active ? Theme.accent-text : Theme.text);
+            stroke-width: 1.8px;
+            stroke-line-cap: round;
+            stroke-line-join: round;
+        }
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+            changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+        }
+    }
+}
+
+component OptionLetterButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> italic: false;
+    in property <bool> active: false;
+    in property <string> tooltip: "";
+    callback clicked();
+    callback hover-changed(bool, string);
+
+    width: Metrics.icon-button-size;
+    height: Metrics.option-slot-height;
+
+    Rectangle {
+        x: (parent.width - Metrics.bottom-control-size) / 2;
+        y: Metrics.option-slot-height - Metrics.bottom-control-size;
+        width: Metrics.bottom-control-size;
+        height: Metrics.bottom-control-size;
+        border-radius: Metrics.radius-xs;
+        border-width: Metrics.border-width;
+        border-color: root.active ? Theme.accent : transparent;
+        background: root.active ? Theme.accent : (touch.has-hover ? Theme.hover : transparent);
+
+        Text {
+            text: root.label;
+            color: root.active ? Theme.accent-text : Theme.text;
+            font-size: Metrics.font-body;
+            font-weight: Metrics.weight-bold;
+            font-italic: root.italic;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        touch := TouchArea {
+            clicked => { root.clicked(); }
+            changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+        }
+    }
+}
+
+component OptionChip inherits Rectangle {
+    in property <string> label;
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <string> tooltip: "";
+    callback clicked();
+    callback hover-changed(bool, string);
+
+    width: chip-text.preferred-width + 2 * Metrics.option-chip-padding-x;
+    height: Metrics.option-slot-height;
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    Rectangle {
+        y: Metrics.option-slot-height - Metrics.bottom-control-size;
+        width: parent.width;
+        height: Metrics.bottom-control-size;
+        border-radius: Metrics.radius-xs;
+        border-width: Metrics.border-width;
+        border-color: root.active ? Theme.accent : Theme.border;
+        background: root.active ? Theme.accent : (root.enabled && touch.has-hover ? Theme.hover : Theme.toolbar);
+
+        chip-text := Text {
+            text: root.label;
+            color: root.active ? Theme.accent-text : Theme.text;
+            font-size: Metrics.font-small;
+            font-weight: Metrics.weight-semibold;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.clicked(); }
+            changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+        }
+    }
+}
+
+component OptionCheckbox inherits Rectangle {
+    in property <string> label;
+    in property <bool> checked: false;
+    in property <string> tooltip: "";
+    in property <bool> enabled: true;
+    callback toggled();
+    callback hover-changed(bool, string);
+
+    width: checkbox-label.preferred-width + Metrics.checkbox-size + Metrics.checkbox-gap + 2 * Metrics.space-1;
+    height: Metrics.option-slot-height;
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    Rectangle {
+        y: Metrics.option-slot-height - Metrics.bottom-control-size;
+        width: parent.width;
+        height: Metrics.bottom-control-size;
+        border-radius: Metrics.radius-xs;
+        background: root.enabled && touch.has-hover ? Theme.hover : transparent;
+
+        HorizontalLayout {
+            padding-left: Metrics.space-1;
+            padding-right: Metrics.space-1;
+            spacing: Metrics.checkbox-gap;
+            cross-axis-alignment: center;
+
+            Rectangle {
+                width: Metrics.checkbox-size;
+                height: Metrics.checkbox-size;
+                border-radius: Metrics.radius-xs;
+                border-width: Metrics.border-width;
+                border-color: root.checked ? Theme.accent : Theme.border-strong;
+                background: root.checked ? Theme.accent : Theme.surface;
+
+                Path {
+                    visible: root.checked;
+                    x: (parent.width - Metrics.checkbox-glyph-size) / 2;
+                    y: (parent.height - Metrics.checkbox-glyph-size) / 2;
+                    width: Metrics.checkbox-glyph-size;
+                    height: Metrics.checkbox-glyph-size;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M 5 12 L 10 17 L 19 7";
+                    fill: transparent;
+                    stroke: Theme.accent-text;
+                    stroke-width: 2.5px;
+                    stroke-line-cap: round;
+                    stroke-line-join: round;
+                }
+            }
+
+            checkbox-label := Text {
+                text: root.label;
+                color: Theme.text;
+                font-size: Metrics.font-control;
+                font-weight: Metrics.weight-medium;
+                vertical-alignment: center;
+            }
+        }
+
+        touch := TouchArea {
+            enabled: root.enabled;
+            clicked => { root.toggled(); }
+            changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+        }
+    }
+}
+
+component OptionValue inherits Rectangle {
+    in property <string> caption: "";
+    in property <string> value;
+    in property <bool> emphasis: false;
+    in property <string> tooltip: "";
+    callback hover-changed(bool, string);
+
+    property <length> value-y: root.caption == "" ? Metrics.option-slot-height - Metrics.bottom-control-size : Metrics.option-label-height + Metrics.option-label-gap;
+    width: max(caption-text.preferred-width, value-text.preferred-width) + Metrics.space-2;
+    height: Metrics.option-slot-height;
+
+    caption-text := Text {
+        visible: root.caption != "";
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: Metrics.option-label-height;
+        text: root.caption;
+        color: Theme.muted;
+        font-size: Metrics.font-caption;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    value-text := Text {
+        x: 0;
+        y: root.value-y;
+        width: root.width;
+        height: Metrics.bottom-control-size;
+        text: root.value;
+        color: root.emphasis ? Theme.accent : Theme.text;
+        font-size: Metrics.font-small;
+        font-weight: Metrics.weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+    }
+}
+
+component StepButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> enabled: true;
+    in property <string> tooltip: "";
+    callback clicked();
+    callback hover-changed(bool, string);
+
+    width: Metrics.step-button-size;
+    height: Metrics.step-button-size;
+    border-radius: Metrics.radius-xs;
+    border-width: Metrics.border-width;
+    border-color: Theme.border;
+    background: root.enabled && touch.has-hover ? Theme.hover : Theme.toolbar;
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    Text {
+        text: root.glyph;
+        color: Theme.text;
+        font-size: Metrics.font-body;
+        font-weight: Metrics.weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+    }
+}
+
+component Stepper inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    in property <bool> show-minus: true;
+    in property <bool> show-plus: true;
+    callback minus();
+    callback plus();
+    callback hover-changed(bool, string);
+
+    width: Metrics.stepper-width;
+    height: Metrics.option-slot-height;
+
+    VerticalLayout {
+        spacing: Metrics.option-label-gap;
+        alignment: center;
+        Text {
+            text: root.label;
+            color: Theme.muted;
+            font-size: Metrics.font-caption;
+            horizontal-alignment: center;
+            height: Metrics.option-label-height;
+        }
+        HorizontalLayout {
+            spacing: 2px;
+            alignment: center;
+            cross-axis-alignment: center;
+            if root.show-minus: StepButton {
+                glyph: "−";
+                clicked => { root.minus(); }
+                hover-changed(hovered, tip) => { root.hover-changed(hovered, tip); }
+                tooltip: "Decrease " + root.label;
+            }
+            Text {
+                text: root.value;
+                color: Theme.text;
+                font-size: Metrics.font-small;
+                font-weight: Metrics.weight-semibold;
+                width: Metrics.stepper-value-width;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            if root.show-plus: StepButton {
+                glyph: "+";
+                clicked => { root.plus(); }
+                hover-changed(hovered, tip) => { root.hover-changed(hovered, tip); }
+                tooltip: "Increase " + root.label;
+            }
+        }
+    }
+}
+
+component SwatchButton inherits Rectangle {
+    in property <string> label;
+    in property <color> swatch;
+    in property <string> tooltip: "";
+    callback clicked();
+    callback hover-changed(bool, string);
+
+    width: max(Metrics.swatch-option-width, swatch-label.preferred-width + Metrics.space-1);
+    height: Metrics.option-slot-height;
+
+    VerticalLayout {
+        spacing: Metrics.option-label-gap;
+        alignment: center;
+        swatch-label := Text {
+            text: root.label;
+            color: Theme.muted;
+            font-size: Metrics.font-caption;
+            horizontal-alignment: center;
+            height: Metrics.option-label-height;
+        }
+        Rectangle {
+            width: Metrics.swatch-size;
+            height: Metrics.swatch-size;
+            border-radius: Metrics.radius-xs;
+            border-width: 1px;
+            border-color: touch.has-hover ? Theme.accent : Theme.border;
+            background: root.swatch;
+        }
+    }
+
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        changed has-hover => { root.hover-changed(touch.has-hover, root.tooltip); }
+    }
+}
+
+component ColorSwatch inherits Rectangle {
+    in property <color> swatch;
+    in property <bool> selected: false;
+    in property <int> index;
+    callback picked(int);
+    callback hover-changed(bool, string);
+
+    width: Metrics.palette-swatch-size;
+    height: Metrics.palette-swatch-size;
+    border-radius: Metrics.radius-xs;
+    background: root.swatch;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+
+    touch := TouchArea {
+        clicked => { root.picked(root.index); }
+        changed has-hover => { root.hover-changed(touch.has-hover, "Color " + (root.index + 1)); }
+    }
+}
+
+component MenuItem inherits Rectangle {
+    in property <string> label;
+    in property <string> shortcut: "";
+    in property <string> action: "";
+    in property <bool> active: false;
+    in property <bool> enabled: true;
+    in property <bool> destructive: false;
+    callback clicked();
+    callback hovered();
+
+    height: Metrics.menu-item-height;
+    border-radius: Metrics.radius-xs;
+    background: root.enabled && touch.has-hover ? Theme.hover : (root.active ? Theme.raised : transparent);
+    opacity: root.enabled ? 1.0 : 0.4;
+
+    HorizontalLayout {
+        padding-left: Metrics.menu-item-padding-x;
+        padding-right: Metrics.menu-item-padding-x;
+        spacing: Metrics.space-2;
+        cross-axis-alignment: center;
+        Text {
+            text: root.label;
+            color: root.destructive ? Theme.danger : (root.active ? Theme.accent : Theme.text);
+            font-size: Metrics.font-control;
+            font-weight: root.active ? Metrics.weight-semibold : Metrics.weight-regular;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            overflow: elide;
+        }
+        Text {
+            text: root.shortcut;
+            color: Theme.muted;
+            font-size: Metrics.font-caption;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        changed has-hover => { if (touch.has-hover) { root.hovered(); } }
+    }
+}
+
+component SectionLabel inherits Text {
+    color: Theme.muted;
+    font-size: Metrics.font-caption;
+    font-weight: Metrics.weight-bold;
+    height: 16px;
+    vertical-alignment: center;
+}
+
+component TooltipPill inherits Rectangle {
+    in property <string> text;
+    in property <length> window-width: 1280px;
+    x: max(Metrics.popover-edge-margin, min(window-width - self.width - Metrics.popover-edge-margin, (window-width - self.width) / 2));
+    height: Metrics.tooltip-height;
+    width: tooltip-text.preferred-width + Metrics.space-4;
+    background: Theme.tooltip-bg;
+    border-radius: Metrics.radius-sm;
+    border-width: Metrics.border-width;
+    border-color: Theme.border;
+
+    tooltip-text := Text {
+        text: root.text;
+        color: Theme.tooltip-text;
+        font-size: Metrics.font-small;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
 }
 
 export component AppWindow inherits Window {
     in property <image> screenshot;
     in property <bool> has-image: false;
     in property <string> image-name: "";
-    in property <string> status-text: "No screenshot loaded";
+    in-out property <string> status-text: "";
+    in property <bool> status-error: false;
     in property <string> window-title: "lugsnap";
     in property <string> app-version: "";
+    in-out property <string> active-tool: "select";
+    in property <bool> can-undo: false;
+    in property <bool> can-redo: false;
+    in property <bool> show-toolbar: true;
+    in-out property <string> output-path: "";
+    in-out property <bool> show-unsaved: false;
+    in property <string> context-label: "Select";
+    in property <string> bottom-context: "select";
+    in property <bool> shape-fillable: false;
+    in property <string> selected-kind: "";
+    in property <int> style-color: 0;
+    in property <int> style-fill-color: 0;
+    in property <bool> style-fill-enabled: false;
+    in property <float> style-stroke: 4;
+    in property <float> style-font-size: 28;
+    in property <bool> style-font-bold: false;
+    in property <bool> style-font-italic: false;
+    in property <float> style-opacity: 100;
+    in property <float> style-strength: 8;
+    in property <string> style-align: "left";
+    in property <bool> has-selected-size: false;
+    in property <string> selected-width-label: "";
+    in property <string> selected-height-label: "";
+    in property <string> crop-dimensions: "";
+    in property <string> crop-aspect-active: "free";
+    in property <bool> crop-is-full: true;
+    in property <int> image-pixel-width: 0;
+    in property <int> image-pixel-height: 0;
+    in property <length> image-x: 0px;
+    in property <length> image-y: 0px;
+    in property <length> image-width: 0px;
+    in property <length> image-height: 0px;
+    in property <string> zoom-label: "100%";
+    in property <string> preview-commands: "";
+    in property <bool> preview-visible: false;
+    in property <color> preview-color: Theme.danger;
+    in property <bool> preview-fill-visible: false;
+    in property <color> preview-fill-color: transparent;
+    in property <string> selection-commands: "";
+    in property <bool> selection-visible: false;
+    in property <string> selection-handles-commands: "";
+    in property <bool> selection-handles-visible: false;
+    in property <string> selection-rotation-commands: "";
+    in property <bool> selection-rotation-visible: false;
+    in property <bool> crop-visible: false;
+    in property <string> crop-mask-commands: "";
+    in property <string> crop-border-commands: "";
+    in property <string> crop-handles-commands: "";
+    in property <string> ocr-phase: "idle";
+    in property <string> ocr-region-mask-commands: "";
+    in property <bool> ocr-region-mask-visible: false;
+    in property <string> ocr-region-border-commands: "";
+    in property <bool> ocr-region-border-visible: false;
+    in property <string> ocr-scan-commands: "";
+    in property <bool> ocr-scan-visible: false;
+    in property <string> ocr-selection-commands: "";
+    in property <bool> ocr-selection-visible: false;
+    in property <string> ocr-caret-commands: "";
+    in property <bool> ocr-caret-visible: false;
+    in property <string> ocr-preview: "";
+    in property <bool> ocr-busy: false;
+    in property <bool> ocr-enabled: true;
+    in property <bool> ocr-has-selection: false;
+    in property <string> ocr-language-label: "eng";
+    in property <string> ocr-error: "";
+    in property <bool> inline-editing: false;
+    in-out property <string> inline-text: "";
+    in property <length> inline-x: 0px;
+    in property <length> inline-y: 0px;
+    in property <length> inline-width: 120px;
+    in property <length> inline-height: 32px;
+    in property <length> inline-font-size: 16px;
+    in property <color> inline-color: Theme.text;
+    in property <string> inline-align: "left";
+    in property <bool> inline-bold: false;
+    in property <bool> inline-italic: false;
+    in property <int> inline-focus-tick: 0;
+    in property <int> popup-kind: 0;
+    in property <length> popup-x: 0px;
+    in property <length> popup-y: 0px;
+    in property <int> popup-focus: -1;
+    in property <[PopupMenuItem]> context-items: [];
+    in property <int> theme-mode: 0;
+    in property <string> hint-select: "V";
+    in property <string> hint-crop: "X";
+    in property <string> hint-detect-text: "O";
+    in property <string> hint-rectangle: "R";
+    in property <string> hint-ellipse: "C";
+    in property <string> hint-arrow: "A";
+    in property <string> hint-line: "L";
+    in property <string> hint-freehand: "D";
+    in property <string> hint-text: "T";
+    in property <string> hint-blur: "B";
+    in property <string> hint-pixelate: "P";
+    in property <string> hint-undo: "Ctrl+Z";
+    in property <string> hint-redo: "Ctrl+Shift+Z";
+    in property <string> hint-save: "Ctrl+S";
+    in property <string> hint-copy: "Ctrl+C";
+    in property <string> hint-escape: "Esc";
+
+    property <string> tooltip-text: "";
+    property <bool> text-field-focused: false;
+    property <bool> panning: false;
+    property <bool> shape-tool-active: root.active-tool == "rectangle" || root.active-tool == "ellipse" || root.active-tool == "arrow" || root.active-tool == "line" || root.active-tool == "freehand";
+    property <bool> color-popup-open: root.popup-kind == 3 || root.popup-kind == 4 || root.popup-kind == 5;
+    property <bool> context-menu-open: root.popup-kind == 6;
+    property <length> header-height: root.show-toolbar ? Metrics.topbar-height : 0px;
+    property <length> side-zone-width: max(Metrics.topbar-zone-min, (root.width - 2 * Metrics.toolbar-padding-x - Metrics.topbar-center-width) / 2);
+    property <length> shapes-popup-x: max(Metrics.popover-edge-margin, min(root.width - Metrics.shapes-popover-width - Metrics.popover-edge-margin, (root.width - Metrics.topbar-center-width) / 2 + 124px - Metrics.shapes-popover-width / 2));
+    property <length> more-popup-x: max(Metrics.popover-edge-margin, root.width - Metrics.toolbar-padding-x - Metrics.more-popover-width);
+    property <length> color-popup-x: max(Metrics.popover-edge-margin, min(root.width - Metrics.color-popover-width - Metrics.popover-edge-margin, (root.width - Metrics.color-popover-width) / 2));
+    property <length> color-popup-y: root.height - Metrics.status-height - Metrics.bottombar-height - Metrics.color-popover-height - Metrics.popover-offset;
+
+    callback canvas-pointer(kind: string, x: float, y: float, width: float, height: float);
+    callback canvas-scrolled(delta: float, x: float, y: float, width: float, height: float);
+    callback canvas-size(width: float, height: float);
+    callback tool-selected(tool: string);
+    callback shape-selected(tool: string);
+    callback undo();
+    callback redo();
+    callback save();
+    callback copy-image();
+    callback close-requested();
+    callback key-event(key: string, control: bool, shift: bool, alt: bool);
+    callback confirm-save();
+    callback confirm-discard();
+    callback confirm-cancel();
+    callback inline-text-edited(text: string);
+    callback inline-cancel();
+    callback color-picked(index: int);
+    callback fill-toggle();
+    callback stroke-step(delta: float);
+    callback font-step(delta: float);
+    callback font-bold-toggle();
+    callback font-italic-toggle();
+    callback opacity-step(delta: float);
+    callback strength-step(delta: float);
+    callback set-text-align(align: string);
+    callback dimension-step(dimension: string, delta: float);
+    callback crop-aspect(aspect: string);
+    callback reset-crop();
+    callback detect-text();
+    callback ocr-select-region();
+    callback ocr-select-all();
+    callback ocr-scan-full();
+    callback ocr-retry();
+    callback ocr-clear();
+    callback ocr-copy-selection();
+    callback ocr-copy-all();
+    callback ocr-finished(payload: string, error: string, operation-id: int);
+    callback fit-view();
+    callback zoom-in();
+    callback zoom-out();
+    callback popup-toggle(kind: string);
+    callback popup-dismiss();
+    callback popup-outside-down();
+    callback popup-hover(index: int);
+    callback popup-click(index: int);
+    callback popup-move(delta: int);
+    callback popup-activate();
+    callback context-menu-requested(x: float, y: float, abs-x: float, abs-y: float, window-w: float, window-h: float);
 
     title: root.window-title;
-    width: 1100px;
-    height: 720px;
+    preferred-width: 1280px;
+    preferred-height: 800px;
+    min-width: 960px;
+    min-height: 600px;
     background: Theme.background;
-    default-font-size: 14px;
+    default-font-size: Metrics.font-body;
+    forward-focus: key-handler;
 
-    VerticalLayout {
-        padding: 0;
+    key-handler := FocusScope {
+        width: 100%;
+        height: 100%;
 
-        // Header
-        Rectangle {
-            height: 58px;
-            background: Theme.surface;
-
-            HorizontalLayout {
-                padding-left: Theme.spacing-large;
-                padding-right: Theme.spacing-large;
-                padding-top: 0;
-                padding-bottom: 0;
-                spacing: Theme.spacing;
-
-                Text {
-                    text: "lugsnap";
-                    color: Theme.text;
-                    font-size: 20px;
-                    font-weight: 700;
-                    vertical-alignment: center;
+        property <int> popup-kind-watch: root.popup-kind;
+        changed popup-kind-watch => {
+            if (root.popup-kind == 0) {
+                root.text-field-focused = false;
+                if (root.inline-editing) {
+                    inline-input.focus();
+                } else {
+                    key-handler.focus();
                 }
-
-                Text {
-                    text: "screenshot viewer";
-                    color: Theme.text-muted;
-                    font-size: 13px;
-                    vertical-alignment: center;
-                }
-
-                Rectangle {
-                    horizontal-stretch: 1;
-                    background: transparent;
-                }
-
-                Rectangle {
-                    width: 1px;
-                    height: 24px;
-                    background: Theme.border;
-                }
-
-                Text {
-                    text: root.status-text;
-                    color: Theme.accent;
-                    font-size: 12px;
-                    vertical-alignment: center;
-                }
+            } else if (root.inline-editing) {
+                inline-input.focus();
             }
         }
 
-        // Divider
-        Rectangle {
-            height: 1px;
-            background: Theme.border;
+        key-pressed(event) => {
+            // Escape always reaches the controller's single precedence chain:
+            // dialog > popup > inline text > gesture > OCR/annotation selection > tool > close.
+            if (root.show-unsaved) {
+                root.key-event(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+                accept
+            } else if (event.text == Key.Escape) {
+                root.panning = false;
+                root.key-event(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+                accept
+            } else if (root.popup-kind != 0 && !root.text-field-focused) {
+                if (event.text == Key.DownArrow) {
+                    root.popup-move(1);
+                    accept
+                } else if (event.text == Key.UpArrow) {
+                    root.popup-move(-1);
+                    accept
+                } else if (event.text == Key.Return) {
+                    root.popup-activate();
+                    accept
+                } else if (event.text == Key.Tab) {
+                    reject
+                } else {
+                    root.key-event(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+                    accept
+                }
+            } else if (root.inline-editing) {
+                reject
+            } else if (root.text-field-focused) {
+                reject
+            } else if (event.text == Key.Tab) {
+                reject
+            } else {
+                root.key-event(event.text, event.modifiers.control, event.modifiers.shift, event.modifiers.alt);
+                accept
+            }
         }
 
-        // Main working area
-        HorizontalLayout {
-            vertical-stretch: 1;
+        VerticalLayout {
             padding: 0;
             spacing: 0;
 
-            // Image canvas
-            Rectangle {
-                horizontal-stretch: 1;
-                background: Theme.background;
+            // Top toolbar: three zones, equal left/right widths center tools.
+            if root.show-toolbar: Rectangle {
+                height: Metrics.topbar-height;
+                background: Theme.toolbar;
+
+                Rectangle {
+                    y: parent.height - Metrics.border-width;
+                    width: 100%;
+                    height: Metrics.border-width;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    x: 0;
+                    y: 0;
+                    width: parent.width;
+                    height: parent.height;
+                    padding-left: Metrics.toolbar-padding-x;
+                    padding-right: Metrics.toolbar-padding-x;
+                    spacing: 0;
+                    cross-axis-alignment: center;
+
+                    Rectangle {
+                        width: root.side-zone-width;
+                        height: Metrics.topbar-height;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            padding-left: 0;
+                            padding-right: 0;
+                            spacing: Metrics.toolbar-group-gap;
+                            alignment: start;
+                            cross-axis-alignment: center;
+                            Text {
+                                text: "lugsnap";
+                                color: Theme.text;
+                                font-size: Metrics.font-title;
+                                font-weight: Metrics.weight-semibold;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { width: Metrics.divider-width; height: Metrics.divider-height; background: Theme.border; }
+                            image-name-text := Text {
+                                text: root.image-name == "" ? "Untitled" : root.image-name;
+                                color: Theme.text;
+                                font-size: Metrics.font-small;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                width: min(148px, max(40px, image-name-text.preferred-width));
+                            }
+                            Text {
+                                text: root.image-pixel-width > 0 ? root.image-pixel-width + "×" + root.image-pixel-height : "";
+                                color: Theme.muted;
+                                font-size: Metrics.font-caption;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: Metrics.topbar-center-width;
+                        height: Metrics.topbar-height;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            spacing: Metrics.toolbar-gap;
+                            alignment: center;
+                            cross-axis-alignment: center;
+
+                            IconButton {
+                                icon: "M 5 3 L 19 12 L 13 13 L 16.5 20 L 13.8 21.3 L 10.3 14.3 L 5 18 Z";
+                                tooltip: "Select (" + root.hint-select + ")";
+                                active: root.active-tool == "select";
+                                clicked => { root.tool-selected("select"); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 6 2 L 6 18 L 22 18 M 2 6 L 18 6 L 18 22";
+                                tooltip: "Crop (" + root.hint-crop + ")";
+                                active: root.active-tool == "crop";
+                                clicked => { root.tool-selected("crop"); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 4 8 L 4 4 L 8 4 M 16 4 L 20 4 L 20 8 M 20 16 L 20 20 L 16 20 M 8 20 L 4 20 L 4 16 M 7 9 L 17 9 M 12 9 L 12 16";
+                                tooltip: "Detect text / OCR (" + root.hint-detect-text + ")";
+                                enabled: root.ocr-enabled && !root.ocr-busy;
+                                active: root.ocr-phase != "idle";
+                                clicked => { root.detect-text(); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 4 4 L 13 4 L 13 13 L 4 13 Z M 11 11 L 20 11 L 20 20 L 11 20 Z";
+                                tooltip: "Shapes";
+                                active: root.shape-tool-active || root.popup-kind == 1;
+                                clicked => { root.popup-toggle("shapes"); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 5 5 L 19 5 M 12 5 L 12 19 M 8 19 L 16 19";
+                                tooltip: "Text (" + root.hint-text + ")";
+                                active: root.active-tool == "text";
+                                clicked => { root.tool-selected("text"); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 12 3 C 8.5 7.5 5 10.5 5 15 A 7 7 0 0 0 19 15 C 19 10.5 15.5 7.5 12 3 Z";
+                                tooltip: "Blur (" + root.hint-blur + ")";
+                                active: root.active-tool == "blur";
+                                clicked => { root.tool-selected("blur"); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 5 5 L 10 5 L 10 10 L 5 10 Z M 14 5 L 19 5 L 19 10 L 14 10 Z M 5 14 L 10 14 L 10 19 L 5 19 Z M 14 14 L 19 14 L 19 19 L 14 19 Z";
+                                tooltip: "Pixelate (" + root.hint-pixelate + ")";
+                                active: root.active-tool == "pixelate";
+                                clicked => { root.tool-selected("pixelate"); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            Rectangle {
+                                width: Metrics.divider-slot-width;
+                                height: Metrics.divider-height;
+                                background: transparent;
+                                Rectangle { x: (parent.width - Metrics.divider-width) / 2; width: Metrics.divider-width; height: parent.height; background: Theme.border; }
+                            }
+                            IconButton {
+                                icon: "M 8 6 L 3 11 L 8 16 M 3 11 L 14 11 C 19 11 21 14 21 18";
+                                tooltip: "Undo (" + root.hint-undo + ")";
+                                enabled: root.can-undo;
+                                clicked => { root.undo(); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 16 6 L 21 11 L 16 16 M 21 11 L 10 11 C 5 11 3 14 3 18";
+                                tooltip: "Redo (" + root.hint-redo + ")";
+                                enabled: root.can-redo;
+                                clicked => { root.redo(); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: root.side-zone-width;
+                        height: Metrics.topbar-height;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            padding-left: Metrics.toolbar-group-gap;
+                            padding-right: 0;
+                            spacing: Metrics.toolbar-gap;
+                            alignment: end;
+                            cross-axis-alignment: center;
+                            IconButton {
+                                icon: "M 9 9 L 20 9 L 20 20 L 9 20 Z M 5 15 L 4 15 L 4 4 L 15 4 L 15 5";
+                                tooltip: "Copy PNG (" + root.hint-copy + ")";
+                                clicked => { root.copy-image(); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 12 3 L 12 15 M 7 10 L 12 15 L 17 10 M 4 19 L 20 19";
+                                tooltip: "Save & exit (" + root.hint-save + ")";
+                                clicked => { root.save(); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 4 11 L 6 11 L 6 13 L 4 13 Z M 11 11 L 13 11 L 13 13 L 11 13 Z M 18 11 L 20 11 L 20 13 L 18 13 Z";
+                                filled: true;
+                                tooltip: "More actions";
+                                active: root.popup-kind == 2;
+                                clicked => { root.popup-toggle("more"); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                            IconButton {
+                                icon: "M 6 6 L 18 18 M 18 6 L 6 18";
+                                tooltip: "Close";
+                                clicked => { root.close-requested(); key-handler.focus(); }
+                                hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Canvas workspace.
+            canvas-area := Rectangle {
+                vertical-stretch: 1;
+                background: Theme.canvas;
                 clip: true;
+                property <int> focus-tick-watch: root.inline-focus-tick;
+                property <bool> inline-editing-watch: root.inline-editing;
+
+                changed width => { root.canvas-size(canvas-area.width / 1px, canvas-area.height / 1px); }
+                changed height => { root.canvas-size(canvas-area.width / 1px, canvas-area.height / 1px); }
+                changed focus-tick-watch => {
+                    if (root.inline-editing) {
+                        inline-input.focus();
+                    }
+                }
+                changed inline-editing-watch => {
+                    if (root.inline-editing) {
+                        inline-input.focus();
+                    } else {
+                        key-handler.focus();
+                    }
+                }
 
                 if root.has-image: Image {
-                    width: 100%;
-                    height: 100%;
+                    x: root.image-x;
+                    y: root.image-y;
+                    width: root.image-width;
+                    height: root.image-height;
                     source: root.screenshot;
-                    image-fit: contain;
+                    image-fit: fill;
                 }
 
                 if !root.has-image: VerticalLayout {
                     width: 100%;
                     height: 100%;
                     alignment: center;
-                    spacing: Theme.spacing;
-
-                    Rectangle {
-                        width: 72px;
-                        height: 72px;
-                        border-radius: 16px;
-                        background: Theme.surface-raised;
-                        border-width: 1px;
-                        border-color: Theme.border;
-
-                        Text {
-                            text: "◇";
-                            color: Theme.accent;
-                            font-size: 30px;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                        }
-                    }
-
+                    spacing: Metrics.space-2;
                     Text {
                         text: "No screenshot loaded";
                         color: Theme.text;
-                        font-size: 18px;
-                        font-weight: 600;
+                        font-size: Metrics.font-display;
+                        font-weight: Metrics.weight-semibold;
                         horizontal-alignment: center;
                     }
+                }
 
-                    Text {
-                        text: "Pass an image path to lugsnap-desktop to open it.";
-                        color: Theme.text-muted;
-                        font-size: 13px;
+                // Crop dimmed outside mask and border/handles.
+                if root.crop-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.crop-mask-commands;
+                    fill: Theme.crop-dim;
+                    fill-rule: evenodd;
+                    stroke: transparent;
+                }
+                if root.crop-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.crop-border-commands;
+                    fill: transparent;
+                    stroke: Theme.crop-stroke;
+                    stroke-width: Metrics.stroke-selection;
+                }
+                if root.crop-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.crop-handles-commands;
+                    fill: Theme.crop-stroke;
+                    stroke: Theme.canvas;
+                    stroke-width: 1px;
+                }
+
+                // OCR region selection mask/border (crop-style, independent state).
+                if root.ocr-region-mask-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.ocr-region-mask-commands;
+                    fill: Theme.crop-dim;
+                    fill-rule: evenodd;
+                    stroke: transparent;
+                }
+                if root.ocr-region-border-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.ocr-region-border-commands;
+                    fill: transparent;
+                    stroke: Theme.crop-stroke;
+                    stroke-width: Metrics.stroke-selection;
+                }
+
+                // Unfilled rectangular outlines for scanned text, read-only selection highlight, and caret.
+                if root.ocr-scan-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.ocr-scan-commands;
+                    fill: transparent;
+                    stroke: Theme.ocr-box;
+                    stroke-width: Metrics.stroke-ocr;
+                }
+                if root.ocr-selection-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.ocr-selection-commands;
+                    fill: Theme.ocr-selection-fill;
+                    stroke: transparent;
+                    stroke-width: 0px;
+                }
+                if root.ocr-caret-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.ocr-caret-commands;
+                    fill: Theme.ocr-selection-stroke;
+                    stroke: transparent;
+                    stroke-width: 0px;
+                }
+
+                // Active shape/crop/privacy preview.
+                if root.preview-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.preview-commands;
+                    fill: root.preview-fill-visible ? root.preview-fill-color : transparent;
+                    stroke: root.preview-color;
+                    stroke-width: Metrics.stroke-preview;
+                }
+
+                // Selected annotation outline and handles.
+                if root.selection-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.selection-commands;
+                    fill: transparent;
+                    stroke: Theme.selection;
+                    stroke-width: Metrics.stroke-selection;
+                }
+                if root.selection-handles-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.selection-handles-commands;
+                    fill: Theme.selection;
+                    stroke: Theme.canvas;
+                    stroke-width: 1px;
+                }
+                if root.selection-rotation-visible: Path {
+                    x: 0;
+                    y: 0;
+                    width: 100%;
+                    height: 100%;
+                    viewbox-x: 0;
+                    viewbox-y: 0;
+                    viewbox-width: canvas-area.width / 1px;
+                    viewbox-height: canvas-area.height / 1px;
+                    commands: root.selection-rotation-commands;
+                    fill: Theme.selection;
+                    stroke: Theme.canvas;
+                    stroke-width: 1px;
+                }
+
+                // Subtle processing / error feedback over the canvas.
+                if root.ocr-busy && !root.show-unsaved: Rectangle {
+                    x: (canvas-area.width - 168px) / 2;
+                    y: Metrics.space-3;
+                    width: 168px;
+                    height: Metrics.tooltip-height;
+                    border-radius: Metrics.radius-full;
+                    background: Theme.tooltip-bg;
+                    border-width: Metrics.border-width;
+                    border-color: Theme.border;
+                    busy-label := Text {
+                        text: "Recognizing text…";
+                        color: Theme.tooltip-text;
+                        font-size: Metrics.font-small;
+                        font-weight: Metrics.weight-semibold;
                         horizontal-alignment: center;
+                        vertical-alignment: center;
+                        width: parent.width;
+                        height: parent.height;
+                    }
+                }
+                if root.ocr-error != "" && !root.ocr-busy && !root.show-unsaved: Rectangle {
+                    x: max(Metrics.space-4, (canvas-area.width - min(680px, canvas-area.width - 2 * Metrics.space-4)) / 2);
+                    y: Metrics.space-3;
+                    width: min(680px, canvas-area.width - 2 * Metrics.space-4);
+                    height: ocr-error-text.preferred-height + 2 * Metrics.space-2;
+                    border-radius: Metrics.radius-sm;
+                    background: Theme.surface;
+                    border-width: Metrics.border-width;
+                    border-color: Theme.danger;
+                    ocr-error-text := Text {
+                        x: Metrics.space-3;
+                        y: Metrics.space-2;
+                        width: parent.width - 2 * Metrics.space-3;
+                        text: root.ocr-error;
+                        color: Theme.danger;
+                        font-size: Metrics.font-control;
+                        wrap: word-wrap;
+                    }
+                }
+
+                canvas-touch := TouchArea {
+                    changed has-hover => {
+                        if (!canvas-touch.has-hover) {
+                            root.canvas-pointer("hover-leave", 0, 0, canvas-area.width / 1px, canvas-area.height / 1px);
+                        }
+                    }
+                    pointer-event(ev) => {
+                        if (ev.kind == PointerEventKind.down) {
+                            key-handler.focus();
+                        }
+                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left) {
+                            root.canvas-pointer("down", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        } else if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.middle) {
+                            root.panning = true;
+                            root.canvas-pointer("pan-down", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        } else if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                            root.context-menu-requested(
+                                canvas-touch.mouse-x / 1px,
+                                canvas-touch.mouse-y / 1px,
+                                (canvas-area.absolute-position.x + canvas-touch.mouse-x) / 1px,
+                                (canvas-area.absolute-position.y + canvas-touch.mouse-y) / 1px,
+                                root.width / 1px,
+                                root.height / 1px
+                            );
+                        } else if (ev.kind == PointerEventKind.move && root.panning) {
+                            root.canvas-pointer("pan-move", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        } else if (ev.kind == PointerEventKind.move && canvas-touch.pressed) {
+                            root.canvas-pointer("move", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        } else if (ev.kind == PointerEventKind.move) {
+                            root.canvas-pointer("hover", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        } else if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left) {
+                            root.canvas-pointer("up", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        } else if (ev.kind == PointerEventKind.up && ev.button == PointerEventButton.middle && root.panning) {
+                            root.panning = false;
+                            root.canvas-pointer("pan-up", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        } else if (ev.kind == PointerEventKind.cancel) {
+                            root.panning = false;
+                            root.canvas-pointer("cancel", canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        }
+                    }
+
+                    scroll-event(ev) => {
+                        if (!canvas-touch.pressed && !root.panning) {
+                            root.canvas-scrolled(ev.delta-y / 1px, canvas-touch.mouse-x / 1px, canvas-touch.mouse-y / 1px, canvas-area.width / 1px, canvas-area.height / 1px);
+                        }
+                        accept
+                    }
+                }
+                // Inline multiline text editor over the canvas.
+                Rectangle {
+                    visible: root.inline-editing;
+                    x: root.inline-x;
+                    y: root.inline-y;
+                    width: max(96px, root.inline-width);
+                    height: max(28px, root.inline-height);
+                    background: transparent;
+                    border-width: 1px;
+                    border-color: Theme.accent;
+                    border-radius: Metrics.radius-xs;
+
+                    inline-input := TextInput {
+                        x: 2px;
+                        y: 2px;
+                        width: parent.width - 4px;
+                        height: parent.height - 4px;
+                        text <=> root.inline-text;
+                        single-line: false;
+                        wrap: no-wrap;
+                        color: root.inline-color;
+                        font-size: root.inline-font-size;
+                        font-weight: root.inline-bold ? Metrics.weight-bold : Metrics.weight-regular;
+                        font-italic: root.inline-italic;
+                        horizontal-alignment: root.inline-align == "center" ? TextHorizontalAlignment.center : (root.inline-align == "right" ? TextHorizontalAlignment.right : TextHorizontalAlignment.left);
+                        vertical-alignment: top;
+                        selection-background-color: Theme.accent;
+                        selection-foreground-color: Theme.accent-text;
+                        edited => { root.inline-text-edited(inline-input.text); }
                     }
                 }
             }
 
-            // Side panel
+            // Bottom contextual options toolbar: equal left/right zones center options.
             Rectangle {
-                width: 280px;
-                background: Theme.surface;
-
-                HorizontalLayout {
-                    spacing: 0;
-
-                    Rectangle {
-                        width: 1px;
-                        height: 100%;
-                        background: Theme.border;
-                    }
-
-                    VerticalLayout {
-                        padding: Theme.spacing-large;
-                        spacing: Theme.spacing;
-
-                        Text {
-                            text: "Viewer";
-                            color: Theme.text;
-                            font-size: 13px;
-                            font-weight: 600;
-                        }
-
-                        Rectangle {
-                            height: 48px;
-                            background: Theme.surface-raised;
-                            border-radius: Theme.radius;
-                            border-width: 1px;
-                            border-color: Theme.border;
-
-                            VerticalLayout {
-                                padding-left: Theme.spacing;
-                                padding-right: Theme.spacing;
-                                alignment: center;
-                                spacing: 2px;
-
-                                Text {
-                                    text: "IMAGE";
-                                    color: Theme.text-muted;
-                                    font-size: 10px;
-                                    font-weight: 700;
-                                }
-
-                                Text {
-                                    text: root.image-name == "" ? "None" : root.image-name;
-                                    color: Theme.text;
-                                    font-size: 12px;
-                                    overflow: elide;
-                                }
-                            }
-                        }
-
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-
-                        Text {
-                            text: "Editor shell";
-                            color: Theme.text;
-                            font-size: 13px;
-                            font-weight: 600;
-                        }
-
-                        Text {
-                            text: "Annotation, OCR selection, and export controls are not implemented in this milestone. This window is the foundation for them.";
-                            color: Theme.text-muted;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-
-                        Rectangle {
-                            height: 1px;
-                            background: Theme.border;
-                        }
-
-                        Text {
-                            text: "Planned tools";
-                            color: Theme.text;
-                            font-size: 13px;
-                            font-weight: 600;
-                        }
-
-                        Text {
-                            text: "Annotations · Undo / redo · OCR overlay · Text selection";
-                            color: Theme.text-muted;
-                            font-size: 12px;
-                            wrap: word-wrap;
-                        }
-
-                        Rectangle {
-                            vertical-stretch: 1;
-                            background: transparent;
-                        }
-                    }
-                }
-            }
-        }
-
-        // Divider
-        Rectangle {
-            height: 1px;
-            background: Theme.border;
-        }
-
-        // Footer
-        Rectangle {
-            height: 32px;
-            background: Theme.surface;
-
-            HorizontalLayout {
-                padding-left: Theme.spacing-large;
-                padding-right: Theme.spacing-large;
-                spacing: Theme.spacing;
-
-                Text {
-                    text: "lugsnap desktop";
-                    color: Theme.text-muted;
-                    font-size: 11px;
-                    vertical-alignment: center;
-                }
+                height: Metrics.bottombar-height;
+                background: Theme.toolbar;
 
                 Rectangle {
-                    horizontal-stretch: 1;
-                    background: transparent;
+                    y: 0;
+                    width: 100%;
+                    height: Metrics.border-width;
+                    background: Theme.border;
                 }
 
+                HorizontalLayout {
+                    padding-left: Metrics.toolbar-padding-x;
+                    padding-right: Metrics.toolbar-padding-x;
+                    spacing: 0;
+                    cross-axis-alignment: center;
+
+                    Rectangle {
+                        width: Metrics.bottombar-zone-width;
+                        height: Metrics.bottombar-height;
+                        background: transparent;
+                        HorizontalLayout {
+                            alignment: start;
+                            cross-axis-alignment: center;
+                            Text {
+                                text: root.context-label;
+                                color: Theme.muted;
+                                font-size: Metrics.font-small;
+                                font-weight: Metrics.weight-semibold;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        height: Metrics.bottombar-height;
+                        background: transparent;
+                        clip: true;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            cross-axis-alignment: center;
+                            spacing: Metrics.toolbar-gap;
+
+                            if root.bottom-context == "crop": HorizontalLayout {
+                                spacing: Metrics.toolbar-gap;
+                                cross-axis-alignment: center;
+                                OptionChip { label: "Free"; active: root.crop-aspect-active == "free"; tooltip: "Free crop ratio"; clicked => { root.crop-aspect("free"); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionChip { label: "16:9"; active: root.crop-aspect-active == "16:9"; tooltip: "Crop 16:9"; clicked => { root.crop-aspect("16:9"); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionChip { label: "4:3"; active: root.crop-aspect-active == "4:3"; tooltip: "Crop 4:3"; clicked => { root.crop-aspect("4:3"); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionChip { label: "1:1"; active: root.crop-aspect-active == "1:1"; tooltip: "Crop square"; clicked => { root.crop-aspect("1:1"); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionValue { value: root.crop-dimensions; tooltip: "Crop dimensions"; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionChip { label: "Reset"; enabled: !root.crop-is-full; tooltip: "Reset crop to full image"; clicked => { root.reset-crop(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                            }
+
+                            if root.bottom-context == "text": HorizontalLayout {
+                                spacing: Metrics.toolbar-gap;
+                                cross-axis-alignment: center;
+                                SwatchButton { label: "Color"; tooltip: "Text color"; swatch: root.style-color == 0 ? Theme.swatch-red : root.style-color == 1 ? Theme.swatch-orange : root.style-color == 2 ? Theme.swatch-yellow : root.style-color == 3 ? Theme.swatch-green : root.style-color == 4 ? Theme.swatch-blue : root.style-color == 5 ? Theme.swatch-white : Theme.swatch-black; clicked => { root.popup-toggle("text-color"); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                Stepper { label: "Font"; value: round(root.style-font-size) + "px"; minus => { root.font-step(-2); }; plus => { root.font-step(2); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionLetterButton { label: "B"; active: root.style-font-bold; tooltip: "Bold"; clicked => { root.font-bold-toggle(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionLetterButton { label: "I"; italic: true; active: root.style-font-italic; tooltip: "Italic"; clicked => { root.font-italic-toggle(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionIconButton { icon: "M 4 6 L 20 6 M 4 10 L 14 10 M 4 14 L 20 14 M 4 18 L 14 18"; tooltip: "Align left"; active: root.style-align == "left"; clicked => { root.set-text-align("left"); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionIconButton { icon: "M 4 6 L 20 6 M 7 10 L 17 10 M 4 14 L 20 14 M 7 18 L 17 18"; tooltip: "Align center"; active: root.style-align == "center"; clicked => { root.set-text-align("center"); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                OptionIconButton { icon: "M 4 6 L 20 6 M 10 10 L 20 10 M 4 14 L 20 14 M 10 18 L 20 18"; tooltip: "Align right"; active: root.style-align == "right"; clicked => { root.set-text-align("right"); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                            }
+
+                            if root.bottom-context == "shape": HorizontalLayout {
+                                spacing: Metrics.toolbar-gap;
+                                cross-axis-alignment: center;
+                                SwatchButton { label: "Border"; tooltip: "Border color"; swatch: root.style-color == 0 ? Theme.swatch-red : root.style-color == 1 ? Theme.swatch-orange : root.style-color == 2 ? Theme.swatch-yellow : root.style-color == 3 ? Theme.swatch-green : root.style-color == 4 ? Theme.swatch-blue : root.style-color == 5 ? Theme.swatch-white : Theme.swatch-black; clicked => { root.popup-toggle("border-color"); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                if root.shape-fillable: OptionCheckbox { label: "Fill"; checked: root.style-fill-enabled; tooltip: "Fill shape interior"; toggled => { root.fill-toggle(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                if root.shape-fillable && root.style-fill-enabled: SwatchButton { label: "Fill color"; tooltip: "Fill color"; swatch: root.style-fill-color == 0 ? Theme.swatch-red : root.style-fill-color == 1 ? Theme.swatch-orange : root.style-fill-color == 2 ? Theme.swatch-yellow : root.style-fill-color == 3 ? Theme.swatch-green : root.style-fill-color == 4 ? Theme.swatch-blue : root.style-fill-color == 5 ? Theme.swatch-white : Theme.swatch-black; clicked => { root.popup-toggle("fill-color"); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                Stepper { label: "Stroke"; value: round(root.style-stroke) + "px"; minus => { root.stroke-step(-1); }; plus => { root.stroke-step(1); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                Stepper { label: "Opacity"; value: round(root.style-opacity) + "%"; minus => { root.opacity-step(-10); }; plus => { root.opacity-step(10); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                if root.has-selected-size: Stepper { label: "Width"; value: root.selected-width-label; minus => { root.dimension-step("width", -4); }; plus => { root.dimension-step("width", 4); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                if root.has-selected-size: Stepper { label: "Height"; value: root.selected-height-label; minus => { root.dimension-step("height", -4); }; plus => { root.dimension-step("height", 4); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                            }
+
+                            if root.bottom-context == "effect": HorizontalLayout {
+                                spacing: Metrics.toolbar-gap;
+                                cross-axis-alignment: center;
+                                Stepper {
+                                    label: root.selected-kind == "blur" || (root.selected-kind == "" && root.active-tool == "blur") ? "Blur radius" : "Block size";
+                                    value: round(root.style-strength) + "px";
+                                    minus => { root.strength-step(-2); };
+                                    plus => { root.strength-step(2); };
+                                    hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; }
+                                }
+                            }
+
+                            if root.bottom-context == "ocr": HorizontalLayout {
+                                spacing: Metrics.toolbar-gap;
+                                cross-axis-alignment: center;
+                                if root.ocr-phase == "selecting-region": HorizontalLayout {
+                                    spacing: Metrics.toolbar-gap;
+                                    cross-axis-alignment: center;
+                                    OptionValue { caption: "OCR"; value: "Drag to select optional region"; emphasis: true; tooltip: "Optional regional OCR; top OCR scans the full image automatically"; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Full image"; tooltip: "Scan the full image"; clicked => { root.ocr-scan-full(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Cancel"; tooltip: "Cancel OCR (Esc)"; clicked => { root.ocr-clear(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                }
+                                if root.ocr-phase == "processing": HorizontalLayout {
+                                    spacing: Metrics.toolbar-gap;
+                                    cross-axis-alignment: center;
+                                    OptionValue { caption: "OCR"; value: "Recognizing " + root.ocr-language-label + "…"; emphasis: true; tooltip: "Recognizing text asynchronously"; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Cancel"; tooltip: "Cancel OCR (Esc)"; clicked => { root.ocr-clear(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                }
+                                if root.ocr-phase == "error": HorizontalLayout {
+                                    spacing: Metrics.toolbar-gap;
+                                    cross-axis-alignment: center;
+                                    OptionChip { label: "Retry"; tooltip: "Retry OCR"; clicked => { root.ocr-retry(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Dismiss"; tooltip: "Clear OCR error"; clicked => { root.ocr-clear(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                }
+                                if root.ocr-phase == "ready" || root.ocr-phase == "selecting-text": HorizontalLayout {
+                                    spacing: Metrics.toolbar-gap;
+                                    cross-axis-alignment: center;
+                                    OptionChip { label: "Select region"; tooltip: "Optional: scan only a selected region"; clicked => { root.ocr-select-region(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Select all"; tooltip: "Select all recognized text (Ctrl+A)"; clicked => { root.ocr-select-all(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Copy"; enabled: root.ocr-has-selection; tooltip: "Copy selected text (Ctrl+C)"; clicked => { root.ocr-copy-selection(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Copy All"; enabled: root.ocr-preview != ""; tooltip: "Copy all recognized text"; clicked => { root.ocr-copy-all(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                    OptionChip { label: "Close"; tooltip: "Exit OCR mode (Esc)"; clicked => { root.ocr-clear(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                                }
+                            }
+
+                            if root.bottom-context == "select": Text {
+                                text: "Click an annotation to edit its properties";
+                                color: Theme.muted;
+                                font-size: Metrics.font-small;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        width: Metrics.bottombar-zone-width;
+                        height: Metrics.bottombar-height;
+                        background: transparent;
+                        HorizontalLayout {
+                            alignment: end;
+                            cross-axis-alignment: center;
+                            spacing: Metrics.toolbar-gap;
+                            width: Metrics.view-group-width;
+                            IconButton { icon: "M 5 12 L 19 12"; tooltip: "Zoom out (−)"; clicked => { root.zoom-out(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                            Text { text: root.zoom-label; color: Theme.muted; font-size: Metrics.font-small; width: Metrics.zoom-label-width; horizontal-alignment: center; vertical-alignment: center; }
+                            IconButton { icon: "M 12 5 L 12 19 M 5 12 L 19 12"; tooltip: "Zoom in (+)"; clicked => { root.zoom-in(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                            IconButton { icon: "M 4 9 L 4 4 L 9 4 M 15 4 L 20 4 L 20 9 M 20 15 L 20 20 L 15 20 M 9 20 L 4 20 L 4 15"; tooltip: "Fit image (0)"; clicked => { root.fit-view(); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                        }
+                    }
+                }
+            }
+
+            // Slim status strip.
+            Rectangle {
+                height: Metrics.status-height;
+                background: Theme.toolbar;
+
+                Rectangle {
+                    y: 0;
+                    width: 100%;
+                    height: Metrics.border-width;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    padding-left: Metrics.toolbar-padding-x;
+                    padding-right: Metrics.toolbar-padding-x;
+                    spacing: Metrics.toolbar-group-gap;
+                    cross-axis-alignment: center;
+                    Text {
+                        text: root.status-text;
+                        color: root.status-error ? Theme.danger : Theme.muted;
+                        font-size: Metrics.font-small;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.app-version == "" ? "" : "v" + root.app-version;
+                        color: Theme.muted;
+                        font-size: Metrics.font-caption;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    // Tooltip pill beneath the header; hidden while menus, modal, or OCR feedback banner are open.
+    if root.tooltip-text != "" && root.popup-kind == 0 && !root.show-unsaved && root.ocr-error == "" && !root.ocr-busy: TooltipPill {
+        y: root.header-height + Metrics.popover-offset;
+        window-width: root.width;
+        text: root.tooltip-text;
+    }
+
+    // Full click-away layer below popovers; only pointer-down dismisses.
+    if root.popup-kind != 0 && !root.show-unsaved: Rectangle {
+        x: 0;
+        y: root.header-height;
+        width: root.width;
+        height: root.height - root.header-height;
+        background: transparent;
+        TouchArea {
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down) {
+                    root.popup-outside-down();
+                }
+            }
+        }
+    }
+
+    // Shapes popover.
+    if root.popup-kind == 1 && !root.show-unsaved: Rectangle {
+        x: root.shapes-popup-x;
+        y: root.header-height + Metrics.popover-offset;
+        width: Metrics.shapes-popover-width;
+        height: shapes-layout.preferred-height;
+        background: Theme.surface;
+        border-radius: Metrics.radius-md;
+        border-width: Metrics.border-width;
+        border-color: Theme.border;
+        drop-shadow-blur: Metrics.popover-shadow-blur;
+        drop-shadow-offset-y: Metrics.popover-shadow-offset-y;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+
+        shapes-layout := VerticalLayout {
+            padding: Metrics.menu-padding;
+            spacing: 0;
+            MenuItem { label: "Rectangle"; shortcut: root.hint-rectangle; active: root.active-tool == "rectangle"; clicked => { root.shape-selected("rectangle"); key-handler.focus(); } }
+            MenuItem { label: "Ellipse"; shortcut: root.hint-ellipse; active: root.active-tool == "ellipse"; clicked => { root.shape-selected("ellipse"); key-handler.focus(); } }
+            MenuItem { label: "Arrow"; shortcut: root.hint-arrow; active: root.active-tool == "arrow"; clicked => { root.shape-selected("arrow"); key-handler.focus(); } }
+            MenuItem { label: "Line"; shortcut: root.hint-line; active: root.active-tool == "line"; clicked => { root.shape-selected("line"); key-handler.focus(); } }
+            MenuItem { label: "Freehand"; shortcut: root.hint-freehand; active: root.active-tool == "freehand"; clicked => { root.shape-selected("freehand"); key-handler.focus(); } }
+        }
+    }
+
+    // More actions popover with output path and explicit actions.
+    if root.popup-kind == 2 && !root.show-unsaved: Rectangle {
+        x: root.more-popup-x;
+        y: root.header-height + Metrics.popover-offset;
+        width: Metrics.more-popover-width;
+        height: more-layout.preferred-height;
+        background: Theme.surface;
+        border-radius: Metrics.radius-md;
+        border-width: Metrics.border-width;
+        border-color: Theme.border;
+        drop-shadow-blur: Metrics.popover-shadow-blur;
+        drop-shadow-offset-y: Metrics.popover-shadow-offset-y;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+
+        more-layout := VerticalLayout {
+            padding: Metrics.space-3;
+            spacing: Metrics.space-2;
+            SectionLabel { text: "OUTPUT PATH (BLANK = DEFAULT)"; }
+            Rectangle {
+                height: Metrics.input-height;
+                background: Theme.raised;
+                border-radius: Metrics.radius-sm;
+                border-width: Metrics.border-width;
+                border-color: output-path-input.has-focus ? Theme.focus : Theme.border;
+                HorizontalLayout {
+                    padding-left: Metrics.input-padding-x;
+                    padding-right: Metrics.input-padding-x;
+                    output-path-input := TextInput {
+                        text <=> root.output-path;
+                        single-line: true;
+                        color: Theme.text;
+                        font-size: Metrics.font-small;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        changed has-focus => { root.text-field-focused = output-path-input.has-focus; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                spacing: Metrics.toolbar-gap;
+                cross-axis-alignment: center;
+                TextButton { label: "Save & exit"; active: true; clicked => { root.text-field-focused = false; root.popup-dismiss(); root.save(); key-handler.focus(); } }
+                TextButton { label: "Copy PNG"; clicked => { root.text-field-focused = false; root.popup-dismiss(); root.copy-image(); key-handler.focus(); } }
+                Rectangle { horizontal-stretch: 1; background: transparent; }
+                TextButton { label: "Close"; clicked => { root.text-field-focused = false; root.popup-dismiss(); root.close-requested(); key-handler.focus(); } }
+            }
+            Text {
+                text: "Save " + root.hint-save + " · Copy " + root.hint-copy + " · Close " + root.hint-escape;
+                color: Theme.muted;
+                font-size: Metrics.font-caption;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // Color palette popover anchored above the bottom options bar.
+    if root.color-popup-open && !root.show-unsaved: Rectangle {
+        x: root.color-popup-x;
+        y: root.color-popup-y;
+        width: Metrics.color-popover-width;
+        height: Metrics.color-popover-height;
+        background: Theme.surface;
+        border-radius: Metrics.radius-md;
+        border-width: Metrics.border-width;
+        border-color: Theme.border;
+        drop-shadow-blur: Metrics.popover-shadow-blur;
+        drop-shadow-offset-y: Metrics.popover-shadow-offset-y;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+
+        VerticalLayout {
+            padding: Metrics.space-3;
+            spacing: Metrics.space-2;
+            SectionLabel {
+                text: root.popup-kind == 3 ? "TEXT COLOR" : (root.popup-kind == 4 ? "BORDER COLOR" : "FILL COLOR");
+            }
+            HorizontalLayout {
+                spacing: Metrics.space-1;
+                alignment: center;
+                cross-axis-alignment: center;
+                ColorSwatch { swatch: Theme.swatch-red; index: 0; selected: (root.popup-kind == 3 ? root.style-color : (root.popup-kind == 4 ? root.style-color : root.style-fill-color)) == 0; picked(i) => { root.color-picked(i); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                ColorSwatch { swatch: Theme.swatch-orange; index: 1; selected: (root.popup-kind == 3 ? root.style-color : (root.popup-kind == 4 ? root.style-color : root.style-fill-color)) == 1; picked(i) => { root.color-picked(i); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                ColorSwatch { swatch: Theme.swatch-yellow; index: 2; selected: (root.popup-kind == 3 ? root.style-color : (root.popup-kind == 4 ? root.style-color : root.style-fill-color)) == 2; picked(i) => { root.color-picked(i); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                ColorSwatch { swatch: Theme.swatch-green; index: 3; selected: (root.popup-kind == 3 ? root.style-color : (root.popup-kind == 4 ? root.style-color : root.style-fill-color)) == 3; picked(i) => { root.color-picked(i); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                ColorSwatch { swatch: Theme.swatch-blue; index: 4; selected: (root.popup-kind == 3 ? root.style-color : (root.popup-kind == 4 ? root.style-color : root.style-fill-color)) == 4; picked(i) => { root.color-picked(i); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                ColorSwatch { swatch: Theme.swatch-white; index: 5; selected: (root.popup-kind == 3 ? root.style-color : (root.popup-kind == 4 ? root.style-color : root.style-fill-color)) == 5; picked(i) => { root.color-picked(i); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+                ColorSwatch { swatch: Theme.swatch-black; index: 6; selected: (root.popup-kind == 3 ? root.style-color : (root.popup-kind == 4 ? root.style-color : root.style-fill-color)) == 6; picked(i) => { root.color-picked(i); key-handler.focus(); }; hover-changed(hovered, tip) => { root.tooltip-text = hovered ? tip : ""; } }
+            }
+        }
+    }
+
+    // Context menu (right-click), placed and clamped by the controller.
+    if root.context-menu-open && !root.show-unsaved: Rectangle {
+        x: root.popup-x;
+        y: root.popup-y;
+        width: Metrics.context-menu-width;
+        height: context-layout.preferred-height;
+        background: Theme.surface;
+        border-radius: Metrics.radius-md;
+        border-width: Metrics.border-width;
+        border-color: Theme.border;
+        drop-shadow-blur: Metrics.popover-shadow-blur;
+        drop-shadow-offset-y: Metrics.popover-shadow-offset-y;
+        drop-shadow-color: Theme.shadow;
+        TouchArea { }
+
+        context-layout := VerticalLayout {
+            padding: Metrics.menu-padding;
+            spacing: 0;
+            for item in root.context-items: MenuItem {
+                label: item.label;
+                action: item.action;
+                enabled: item.enabled;
+                destructive: item.destructive;
+                active: root.popup-focus == item.index;
+                clicked => { root.popup-click(item.index); }
+                hovered => { root.popup-hover(item.index); }
+            }
+        }
+    }
+
+    // Unsaved changes confirmation modal, declared last so it sits above popups.
+    if root.show-unsaved: Rectangle {
+        x: 0;
+        y: 0;
+        width: 100%;
+        height: 100%;
+        background: Theme.overlay;
+
+        TouchArea { }
+
+        Rectangle {
+            width: Metrics.modal-width;
+            height: modal-layout.preferred-height;
+            x: (root.width - Metrics.modal-width) / 2;
+            y: (root.height - modal-layout.preferred-height) / 2;
+            background: Theme.surface;
+            border-radius: Metrics.radius-lg;
+            border-width: Metrics.border-width;
+            border-color: Theme.border;
+            drop-shadow-blur: Metrics.popover-shadow-blur;
+            drop-shadow-offset-y: Metrics.popover-shadow-offset-y;
+            drop-shadow-color: Theme.shadow;
+
+            modal-layout := VerticalLayout {
+                padding: Metrics.modal-padding;
+                spacing: Metrics.space-3;
+
                 Text {
-                    text: root.app-version == "" ? "" : "v" + root.app-version;
-                    color: Theme.text-muted;
-                    font-size: 11px;
-                    vertical-alignment: center;
+                    text: "Unsaved changes";
+                    color: Theme.text;
+                    font-size: Metrics.font-title;
+                    font-weight: Metrics.weight-semibold;
+                }
+                Text {
+                    text: "Save your edited image before closing, discard it explicitly, or cancel and keep editing.";
+                    color: Theme.muted;
+                    font-size: Metrics.font-control;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    spacing: Metrics.toolbar-gap;
+                    alignment: end;
+                    TextButton { label: "Save & exit"; active: true; clicked => { root.confirm-save(); key-handler.focus(); } }
+                    TextButton { label: "Discard"; danger: true; clicked => { root.confirm-discard(); key-handler.focus(); } }
+                    TextButton { label: "Cancel"; clicked => { root.confirm-cancel(); key-handler.focus(); } }
                 }
             }
         }

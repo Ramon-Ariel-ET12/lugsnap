@@ -1,3 +1,4 @@
+use lugsnap_capture::{CaptureProbe, OutputSummary, WaylandCapture};
 use lugsnap_platform_wayland::{WaylandSession, find_program};
 use serde::Serialize;
 
@@ -34,11 +35,46 @@ impl ToolDto {
 
 #[derive(Debug, Serialize)]
 struct ToolsDto {
-    grim: ToolDto,
-    slurp: ToolDto,
     #[serde(rename = "wl-copy")]
     wl_copy: ToolDto,
     tesseract: ToolDto,
+}
+
+#[derive(Debug, Serialize)]
+struct OutputDto {
+    name: String,
+    logical_x: i32,
+    logical_y: i32,
+    logical_width: i32,
+    logical_height: i32,
+    capture_width: u32,
+    capture_height: u32,
+    scale: i32,
+    transform: String,
+}
+
+impl From<OutputSummary> for OutputDto {
+    fn from(output: OutputSummary) -> Self {
+        Self {
+            name: output.name,
+            logical_x: output.logical_x,
+            logical_y: output.logical_y,
+            logical_width: output.logical_width,
+            logical_height: output.logical_height,
+            capture_width: output.capture_width,
+            capture_height: output.capture_height,
+            scale: output.scale,
+            transform: output.transform,
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+struct NativeCaptureDto {
+    available: bool,
+    protocol: Option<String>,
+    outputs: Vec<OutputDto>,
+    error: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -55,6 +91,7 @@ struct InfoOutput {
     version: &'static str,
     session: SessionDto,
     tools: ToolsDto,
+    native_capture: NativeCaptureDto,
     config: ConfigDto,
     default_capture: &'static str,
 }
@@ -75,10 +112,32 @@ pub fn run(json: bool) -> Result<(), CliError> {
     };
 
     let tools = ToolsDto {
-        grim: ToolDto::find("grim"),
-        slurp: ToolDto::find("slurp"),
         wl_copy: ToolDto::find("wl-copy"),
         tesseract: ToolDto::find("tesseract"),
+    };
+
+    let native_capture = if session.wayland {
+        match WaylandCapture::probe() {
+            Ok(CaptureProbe { protocol, outputs }) => NativeCaptureDto {
+                available: true,
+                protocol: Some(protocol),
+                outputs: outputs.into_iter().map(OutputDto::from).collect(),
+                error: None,
+            },
+            Err(error) => NativeCaptureDto {
+                available: false,
+                protocol: None,
+                outputs: Vec::new(),
+                error: Some(error.to_string()),
+            },
+        }
+    } else {
+        NativeCaptureDto {
+            available: false,
+            protocol: None,
+            outputs: Vec::new(),
+            error: Some("not running in a Wayland session".to_owned()),
+        }
     };
 
     let config = match lugsnap_config::load() {
@@ -100,8 +159,9 @@ pub fn run(json: bool) -> Result<(), CliError> {
         version: env!("CARGO_PKG_VERSION"),
         session,
         tools,
+        native_capture,
         config,
-        default_capture: "region",
+        default_capture: "desktop",
     };
 
     if json {
@@ -126,9 +186,43 @@ fn render_human(output: &InfoOutput) {
         ),
     }
 
+    match output.native_capture.available {
+        true => {
+            println!(
+                "Native capture: available ({})",
+                output
+                    .native_capture
+                    .protocol
+                    .as_deref()
+                    .unwrap_or("unknown")
+            );
+            println!("Outputs: {}", output.native_capture.outputs.len());
+            for output in &output.native_capture.outputs {
+                println!(
+                    "  {}: logical {},{} {}x{} ({}x{} px, scale {}, transform {})",
+                    output.name,
+                    output.logical_x,
+                    output.logical_y,
+                    output.logical_width,
+                    output.logical_height,
+                    output.capture_width,
+                    output.capture_height,
+                    output.scale,
+                    output.transform
+                );
+            }
+        }
+        false => println!(
+            "Native capture: unavailable ({})",
+            output
+                .native_capture
+                .error
+                .as_deref()
+                .unwrap_or("unknown reason")
+        ),
+    }
+
     println!("External tools:");
-    print_tool("grim", &output.tools.grim);
-    print_tool("slurp", &output.tools.slurp);
     print_tool("wl-copy", &output.tools.wl_copy);
     print_tool("tesseract", &output.tools.tesseract);
 
@@ -146,7 +240,7 @@ fn render_human(output: &InfoOutput) {
             output.config.error.as_deref().unwrap_or("unknown reason")
         ),
     }
-    println!("Default capture: interactive region");
+    println!("Default capture: whole desktop (all outputs composed in layout)");
 }
 
 fn print_tool(name: &str, tool: &ToolDto) {

@@ -1,14 +1,16 @@
 //! Small, safe-abstraction wrapper around [`std::process::Command`].
 //!
-//! All external tool integrations (grim, slurp, wl-copy, tesseract) go through
+//! Non-capture external tool integrations (`wl-copy`, `tesseract`) go through
 //! [`ProcessRunner`]. Programs are executed directly with an argument vector;
 //! no shell is involved, so user-controlled values cannot be interpreted as
 //! shell syntax.
 
 #![forbid(unsafe_code)]
 
-use std::ffi::OsString;
+use std::env;
+use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use thiserror::Error;
@@ -188,13 +190,49 @@ fn spawn_error(program: &str, source: io::Error) -> ProcessError {
     }
 }
 
+/// Installation hint for missing Tesseract language data packages.
+pub fn tesseract_language_install_hint(languages: &[String]) -> String {
+    let arch = languages
+        .iter()
+        .map(|language| format!("tesseract-data-{language}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let debian = languages
+        .iter()
+        .map(|language| format!("tesseract-ocr-{language}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    format!(
+        "install the matching Tesseract language packs (Arch: sudo pacman -S {arch}; Debian/Ubuntu: sudo apt install {debian})"
+    )
+}
+
+/// Looks up an executable file on `PATH`.
+pub fn find_program(program: &str) -> Option<PathBuf> {
+    let path = env::var_os("PATH");
+    find_in_path(program, path.as_deref())
+}
+
+/// Looks up an executable file in an explicit `PATH`-formatted value.
+pub fn find_in_path(program: &str, path: Option<&OsStr>) -> Option<PathBuf> {
+    let path = path?;
+    env::split_paths(path)
+        .map(|directory| directory.join(program))
+        .find(|candidate| is_executable_file(candidate))
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Ok(metadata) = path.metadata() else {
+        return false;
+    };
+    metadata.is_file() && metadata.permissions().mode() & 0o111 != 0
+}
+
 /// Returns an installation hint for a required external program.
 pub fn install_hint(program: &str) -> String {
     match program {
-        "grim" => "install grim and ensure it is on PATH (for example: sudo pacman -S grim)".to_owned(),
-        "slurp" => {
-            "install slurp and ensure it is on PATH (for example: sudo pacman -S slurp)".to_owned()
-        }
         "wl-copy" => {
             "install wl-clipboard and ensure wl-copy is on PATH (for example: sudo pacman -S wl-clipboard)"
                 .to_owned()
@@ -210,6 +248,13 @@ pub fn install_hint(program: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn language_install_hint_names_language_packages() {
+        let hint = tesseract_language_install_hint(&["deu".to_owned(), "spa".to_owned()]);
+        assert!(hint.contains("tesseract-data-deu tesseract-data-spa"));
+        assert!(hint.contains("tesseract-ocr-deu tesseract-ocr-spa"));
+    }
 
     #[test]
     fn reports_missing_programs_with_hint() {
@@ -271,8 +316,27 @@ mod tests {
     }
 
     #[test]
+    fn finds_executable_programs_on_path() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let program = dir.path().join("lugsnap-fake-tool");
+        std::fs::write(&program, b"#!/bin/sh\n").expect("write program");
+        let mut permissions = std::fs::metadata(&program).expect("metadata").permissions();
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o755);
+        }
+        std::fs::set_permissions(&program, permissions).expect("chmod");
+
+        let path = env::join_paths([dir.path()]).expect("join paths");
+        assert_eq!(
+            find_in_path("lugsnap-fake-tool", Some(path.as_os_str())),
+            Some(program)
+        );
+    }
+
+    #[test]
     fn hints_are_program_specific() {
-        assert!(install_hint("grim").contains("grim"));
+        assert!(install_hint("wl-copy").contains("wl-clipboard"));
         assert!(install_hint("tesseract").contains("tesseract"));
         assert!(install_hint("unknown-tool").contains("unknown-tool"));
     }
